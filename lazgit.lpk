@@ -16,6 +16,10 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="lazgitblame.pas"/>
+        <UnitName Value="LazGitBlame"/>
+      </Item>
+      <Item>
         <Filename Value="lazgitregister.pas"/>
         <HasRegisterProc Value="True"/>
         <UnitName Value="LazGitRegister"/>
