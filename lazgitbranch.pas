@@ -23,6 +23,8 @@ type
   TLazGitBranch = class(TLabel)
   private
     FDirectory: string;
+    FHasBranch: Boolean;
+    FOnBranchChanged: TNotifyEvent;
     FTimer: TTimer;
     FWorker: TBranchWorker;
     FBar: TStatusBar;
@@ -35,6 +37,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure UpdateBranch(const FileName: string; Force: Boolean);
+    property OnBranchChanged: TNotifyEvent read FOnBranchChanged write FOnBranchChanged;
   end;
 
 implementation
@@ -132,7 +135,11 @@ var
 begin
   Dir := ExtractFileDir(FileName);
   if not Force and (Dir = FDirectory) then Exit;
-  if Dir <> FDirectory then SetBranch(UnknownBranch);
+  if Dir <> FDirectory then
+  begin
+    FHasBranch := False;
+    SetBranch(UnknownBranch);
+  end;
   FDirectory := Dir;
   if Assigned(FWorker) then
   begin
@@ -154,7 +161,7 @@ end;
 procedure TLazGitBranch.CheckResult(Sender: TObject);
 var
   Event: inotify_event;
-  Watching: Boolean;
+  Watching, BranchChanged: Boolean;
 begin
   if Assigned(FWorker) then
   begin
@@ -166,7 +173,9 @@ begin
       ScheduleRefresh;
       Exit;
     end;
+    BranchChanged := FHasBranch and (Caption <> FWorker.Branch);
     SetBranch(FWorker.Branch);
+    FHasBranch := True;
     Watching := FWorker.FWatching;
     FreeAndNil(FWorker);
     FTimer.Interval := 250;
@@ -176,6 +185,7 @@ begin
       fpClose(FWatchFD);
       FWatchFD := -1;
     end;
+    if BranchChanged and Assigned(FOnBranchChanged) then FOnBranchChanged(Self);
     Exit;
   end;
   if FWatchFD >= 0 then

@@ -6,7 +6,7 @@ unit LazGitEditor;
 interface
 
 uses
-  Classes, ExtCtrls, SrcEditorIntf, LazGitBlame, LazGitOverlay;
+  Classes, ExtCtrls, SrcEditorIntf, LazGitBlame, LazGitOverlay, LazGitBranch;
 
 type
   TPartialBlameCache = record
@@ -21,6 +21,7 @@ type
     FTimer, FCompletion: TTimer;
     FWorker: TBlameWorker;
     FOverlay: TLazGitOverlay;
+    FBranch: TLazGitBranch;
     FCache: TPartialBlameCache;
     FCaretLine: Integer;
     FModified: Boolean;
@@ -28,11 +29,14 @@ type
     FChangeStamp: Int64;
     procedure EditorChanged({%H-}Sender: TObject);
     procedure RefreshBranch(Sender: TObject);
+    procedure BranchChanged(Sender: TObject);
     procedure EditorDestroyed(Sender: TObject);
     procedure Capture(Sender: TObject);
     procedure CheckResult(Sender: TObject);
     procedure Reset;
     function GetAnnotation: string;
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -43,7 +47,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, SynEdit, ComCtrls, LazGitBranch;
+  SysUtils, Math, SynEdit, ComCtrls;
 
 function TPartialBlameCache.Covers(First, Last: Integer): Boolean;
 begin
@@ -83,6 +87,7 @@ end;
 
 destructor TLazGitEditor.Destroy;
 begin
+  if Assigned(FBranch) then FBranch.OnBranchChanged := nil;
   FTimer.Enabled := False;
   FCompletion.Enabled := False;
   if Assigned(SourceEditorManagerIntf) then
@@ -121,6 +126,20 @@ begin
   if Sender = FEditor then Reset;
 end;
 
+procedure TLazGitEditor.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  if (Operation = opRemove) and (AComponent = FBranch) then FBranch := nil;
+  inherited Notification(AComponent, Operation);
+end;
+
+procedure TLazGitEditor.BranchChanged(Sender: TObject);
+begin
+  if (Sender <> FBranch) or not Assigned(FEditor) then Exit;
+  // The buffer can be identical on two branches with different histories.
+  Reset;
+  EditorChanged(nil);
+end;
+
 procedure TLazGitEditor.RefreshBranch(Sender: TObject);
 var
   Window: TSourceEditorWindowInterface;
@@ -136,6 +155,17 @@ begin
   begin
     Branch := TLazGitBranch.Create(Bar);
     Branch.Name := 'LazGitBranchLabel';
+  end;
+  if Branch <> FBranch then
+  begin
+    if Assigned(FBranch) then
+    begin
+      FBranch.OnBranchChanged := nil;
+      FBranch.RemoveFreeNotification(Self);
+    end;
+    FBranch := Branch;
+    FBranch.FreeNotification(Self);
+    FBranch.OnBranchChanged := @BranchChanged;
   end;
   Branch.UpdateBranch(Window.ActiveEditor.FileName, Sender <> nil);
 end;
