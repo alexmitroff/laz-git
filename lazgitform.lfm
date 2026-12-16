@@ -1,0 +1,5 @@
+object LazGitWindow: TLazGitWindow
+  Height = 480
+  Width = 360
+  Caption = 'Git'
+end

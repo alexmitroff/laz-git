@@ -16,6 +16,14 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="lazgitform.pas"/>
+        <UnitName Value="LazGitForm"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitform.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
         <Filename Value="lazgitgutter.pas"/>
         <UnitName Value="LazGitGutter"/>
       </Item>
