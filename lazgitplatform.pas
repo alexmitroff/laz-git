@@ -4,13 +4,14 @@ unit LazGitPlatform;
 
 interface
 
-{$IFDEF UNIX}
+{$IFDEF LINUX}
 uses
-  LazGitPlatformUnix;
+  LazGitPlatformLinux;
 
 type
-  TGitProcessPlatform = TUnixGitProcess;
-  TGitFilePlatform = TUnixGitFiles;
+  TGitProcessPlatform = TLinuxGitProcess;
+  TGitFilePlatform = TLinuxGitFiles;
+  TGitWatcher = TLinuxGitWatcher;
 {$ELSE}
   {$FATAL LazGit platform support is not implemented for this target}
 {$ENDIF}

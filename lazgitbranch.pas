@@ -5,19 +5,17 @@ unit LazGitBranch;
 interface
 
 uses
-  Classes, StdCtrls, ExtCtrls, ComCtrls, LazGitWorker;
+  Classes, StdCtrls, ExtCtrls, ComCtrls, LazGitWorker, LazGitPlatform;
 
 type
   TBranchWorker = class(TGitWorker)
   private
     FDirectory, FBranch, FCommit: string;
-    FWatchFD: Integer;
-    FWatching: Boolean;
-    procedure WatchRef(Path: string);
+    FWatcher: TGitWatcher;
   protected
     procedure Lookup; override;
   public
-    constructor Create(const Directory: string; WatchFD: Integer);
+    constructor Create(const Directory: string; Watcher: TGitWatcher);
     property Branch: string read FBranch;
   end;
 
@@ -29,7 +27,7 @@ type
     FTimer: TTimer;
     FWorker: TBranchWorker;
     FBar: TStatusBar;
-    FWatchFD: Integer;
+    FWatcher: TGitWatcher;
     procedure ScheduleRefresh;
     procedure BarVisibilityChanged(Sender: TObject);
     procedure CheckResult(Sender: TObject);
@@ -44,43 +42,17 @@ type
 implementation
 
 uses
-  SysUtils, Controls, Math, Graphics, BaseUnix, Linux;
+  SysUtils, Controls, Math, Graphics;
 
 const
   UnknownBranch = '¯\_(ツ)_/¯';
 
-// FPC 3.2.2 on x86-64 maps inotify_init1 to inotify_init, losing O_NONBLOCK.
-function InitWatch(Flags: cint): cint; cdecl; external 'c' name 'inotify_init1';
-
-constructor TBranchWorker.Create(const Directory: string; WatchFD: Integer);
+constructor TBranchWorker.Create(const Directory: string; Watcher: TGitWatcher);
 begin
   inherited Create(True);
   FDirectory := Directory;
-  FWatchFD := WatchFD;
+  FWatcher := Watcher;
   FBranch := UnknownBranch;
-end;
-
-procedure TBranchWorker.WatchRef(Path: string);
-var
-  Parent: string;
-  Mask: cuint32;
-begin
-  if FWatchFD < 0 then Exit;
-  Mask := IN_CLOSE_WRITE or IN_MOVE_SELF or IN_DELETE_SELF or IN_ATTRIB;
-  while Path <> '' do
-  begin
-    if inotify_add_watch(FWatchFD, PChar(Path), Mask) >= 0 then
-    begin
-      FWatching := True;
-      Exit;
-    end;
-    // Unborn and packed branches have no loose ref until the next commit.
-    if fpGetErrno <> ESysENOENT then Exit;
-    Parent := ExtractFileDir(Path);
-    if Parent = Path then Exit;
-    Path := Parent;
-    Mask := IN_CREATE or IN_MOVED_TO or IN_MOVE_SELF or IN_DELETE_SELF;
-  end;
 end;
 
 procedure TBranchWorker.Lookup;
@@ -90,14 +62,14 @@ begin
   if (FDirectory = '') or (Executable = '') then Exit;
   // Resolve the worktree-specific HEAD and watch it before reading the branch.
   if not RunGit(FDirectory, ['rev-parse', '--absolute-git-dir'], '', Output) then Exit;
-  WatchRef(TrimRight(Output) + '/HEAD');
+  FWatcher.Watch(IncludeTrailingPathDelimiter(TrimRight(Output)) + 'HEAD');
   // symbolic-ref also works before the first commit. Detached HEAD has no branch.
   if RunGit(FDirectory, ['symbolic-ref', '--quiet', 'HEAD'], '', Output) then
   begin
     // Linked worktrees keep branch refs in the shared Git directory.
     FBranch := Trim(Output);
     if RunGit(FDirectory, ['rev-parse', '--path-format=absolute', '--git-path',
-      FBranch], '', Output) then WatchRef(TrimRight(Output));
+      FBranch], '', Output) then FWatcher.Watch(TrimRight(Output));
     if Pos('refs/heads/', FBranch) = 1 then Delete(FBranch, 1, Length('refs/heads/'));
     if RunGit(FDirectory, ['rev-parse', '--verify', '--quiet', 'HEAD'], '', Output) then
       FCommit := Trim(Output);
@@ -112,7 +84,6 @@ end;
 constructor TLazGitBranch.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FWatchFD := -1;
   FBar := AOwner as TStatusBar;
   Parent := FBar.Parent;
   Visible := FBar.Visible;
@@ -141,7 +112,7 @@ begin
     FBar.BorderSpacing.Left := 0;
   end;
   FWorker.Free;
-  if FWatchFD >= 0 then fpClose(FWatchFD);
+  FWatcher.Free;
   inherited Destroy;
 end;
 
@@ -183,18 +154,14 @@ end;
 procedure TLazGitBranch.ScheduleRefresh;
 begin
   // Git usually replaces HEAD atomically. Discard the old inode's watch.
-  if FWatchFD >= 0 then fpClose(FWatchFD);
-  FWatchFD := -1;
+  FreeAndNil(FWatcher);
   FTimer.Interval := 50;
   FTimer.Enabled := True;
 end;
 
 procedure TLazGitBranch.CheckResult(Sender: TObject);
-type
-  TEventBuffer = array[0..511] of Byte;
 var
-  Event: TEventBuffer;
-  Watching, BranchChanged: Boolean;
+  BranchChanged: Boolean;
 begin
   if Assigned(FWorker) then
   begin
@@ -211,27 +178,20 @@ begin
     FCommit := FWorker.FCommit;
     SetBranch(FWorker.Branch);
     FHasBranch := True;
-    Watching := FWorker.FWatching;
     FreeAndNil(FWorker);
     FTimer.Interval := 250;
-    FTimer.Enabled := Watching;
-    if not Watching and (FWatchFD >= 0) then
-    begin
-      fpClose(FWatchFD);
-      FWatchFD := -1;
-    end;
+    FTimer.Enabled := FWatcher.Active;
+    if not FWatcher.Active then FreeAndNil(FWatcher);
     if BranchChanged and Assigned(FOnBranchChanged) then FOnBranchChanged(Self);
     Exit;
   end;
-  if FWatchFD >= 0 then
+  if Assigned(FWatcher) then
   begin
-    // Allow space for the filename in directory events. Reads never block.
-    Event := Default(TEventBuffer);
-    if fpRead(FWatchFD, Event, SizeOf(Event)) > 0 then ScheduleRefresh;
+    if FWatcher.HasChanges then ScheduleRefresh;
     Exit;
   end;
-  FWatchFD := InitWatch(IN_NONBLOCK or IN_CLOEXEC);
-  FWorker := TBranchWorker.Create(FDirectory, FWatchFD);
+  FWatcher := TGitWatcher.Create;
+  FWorker := TBranchWorker.Create(FDirectory, FWatcher);
   FWorker.Start;
 end;
 

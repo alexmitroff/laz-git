@@ -40,9 +40,9 @@
         <UnitName Value="LazGitPlatform"/>
       </Item>
       <Item>
-        <Filename Value="lazgitplatformunix.pas"/>
+        <Filename Value="lazgitplatformlinux.pas"/>
         <AddToUsesPkgSection Value="False"/>
-        <UnitName Value="LazGitPlatformUnix"/>
+        <UnitName Value="LazGitPlatformLinux"/>
       </Item>
       <Item>
         <Filename Value="lazgitworker.pas"/>
