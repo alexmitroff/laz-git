@@ -1,39 +1,63 @@
 unit LazGitEditor;
 
 {$mode objfpc}{$H+}
+{$modeswitch advancedrecords}
 
 interface
 
 uses
-  Classes, ExtCtrls, SrcEditorIntf;
+  Classes, ExtCtrls, SrcEditorIntf, LazGitBlame;
 
 type
-  TBlameSnapshot = record
-    FileName, Buffer: string;
-    LineNumber: Integer;
-    Revision: QWord;
+  TPartialBlameCache = record
+    Snapshot: TBlameSnapshot;
+    Page: TBlamePage;
+    function Covers(First, Last: Integer): Boolean;
+    function AnnotationFor(Line: Integer): string;
   end;
 
   TLazGitEditor = class(TComponent)
   private
-    FTimer: TTimer;
+    FTimer, FCompletion: TTimer;
+    FWorker: TBlameWorker;
+    FCache: TPartialBlameCache;
+    FCaretLine: Integer;
+    FModified: Boolean;
     FEditor: TSourceEditorInterface;
     FChangeStamp: Int64;
-    FSnapshot: TBlameSnapshot;
     procedure EditorChanged({%H-}Sender: TObject);
     procedure EditorDestroyed(Sender: TObject);
     procedure Capture(Sender: TObject);
+    procedure CheckResult(Sender: TObject);
     procedure Reset;
+    function GetAnnotation: string;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    property Snapshot: TBlameSnapshot read FSnapshot;
+    property Snapshot: TBlameSnapshot read FCache.Snapshot;
+    property Annotation: string read GetAnnotation;
   end;
 
 implementation
 
 uses
-  SynEdit;
+  SysUtils, Math, SynEdit;
+
+function TPartialBlameCache.Covers(First, Last: Integer): Boolean;
+begin
+  Result := (First >= Snapshot.FirstLine) and (Last <= Snapshot.LastLine);
+end;
+
+function TPartialBlameCache.AnnotationFor(Line: Integer): string;
+var
+  Index: Integer;
+begin
+  Index := Line - Snapshot.FirstLine;
+  if (Index >= 0) and (Index < Length(Page)) then
+    Result := Page[Index]
+  else
+    Result := '';
+end;
 
 constructor TLazGitEditor.Create(AOwner: TComponent);
 begin
@@ -42,6 +66,10 @@ begin
   FTimer.Enabled := False;
   FTimer.Interval := 300;
   FTimer.OnTimer := @Capture;
+  FCompletion := TTimer.Create(Self);
+  FCompletion.Enabled := False;
+  FCompletion.Interval := 25;
+  FCompletion.OnTimer := @CheckResult;
   SourceEditorManagerIntf.RegisterChangeEvent(semEditorActivate, @EditorChanged);
   SourceEditorManagerIntf.RegisterChangeEvent(semWindowActivate, @EditorChanged);
   SourceEditorManagerIntf.RegisterChangeEvent(semEditorStatus, @EditorChanged);
@@ -51,6 +79,8 @@ end;
 
 destructor TLazGitEditor.Destroy;
 begin
+  FTimer.Enabled := False;
+  FCompletion.Enabled := False;
   if Assigned(SourceEditorManagerIntf) then
   begin
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorActivate, @EditorChanged);
@@ -58,17 +88,26 @@ begin
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorStatus, @EditorChanged);
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorDestroy, @EditorDestroyed);
   end;
+  FWorker.Free;
   inherited Destroy;
 end;
 
 procedure TLazGitEditor.Reset;
 begin
   FTimer.Enabled := False;
+  if Assigned(FWorker) then FWorker.Terminate;
+  FCache.Page := nil;
+  FCaretLine := 0;
   FEditor := nil;
-  FSnapshot.FileName := '';
-  FSnapshot.Buffer := '';
-  FSnapshot.LineNumber := 0;
-  Inc(FSnapshot.Revision);
+  FCache.Snapshot.FileName := '';
+  FCache.Snapshot.FirstLine := 0;
+  FCache.Snapshot.LastLine := 0;
+  Inc(FCache.Snapshot.Revision);
+end;
+
+function TLazGitEditor.GetAnnotation: string;
+begin
+  Result := FCache.AnnotationFor(FCaretLine);
 end;
 
 procedure TLazGitEditor.EditorDestroyed(Sender: TObject);
@@ -79,8 +118,8 @@ end;
 procedure TLazGitEditor.EditorChanged(Sender: TObject);
 var
   Editor: TSourceEditorInterface;
-  Stamp: Int64;
-  Line: Integer;
+  Edit: TCustomSynEdit;
+  First, Last, Height: Integer;
 begin
   if not Assigned(SourceEditorManagerIntf) then
   begin
@@ -93,27 +132,58 @@ begin
     if Assigned(FEditor) then Reset;
     Exit;
   end;
-  Stamp := TCustomSynEdit(Editor.EditorControl).ChangeStamp;
-  Line := Editor.CursorTextXY.Y;
-  if (Editor = FEditor) and (Stamp = FChangeStamp) and
-     (Line = FSnapshot.LineNumber) and (Editor.FileName = FSnapshot.FileName) then
+  Edit := TCustomSynEdit(Editor.EditorControl);
+  Height := Max(1, Edit.LinesInWindow);
+  First := Max(1, Edit.TopLine);
+  Last := Max(First, Edit.ScreenXYToTextXY(Point(1, Height + 1)).Y);
+  if (Editor = FEditor) and (Edit.ChangeStamp = FChangeStamp) and
+     (Edit.Modified = FModified) and (Editor.FileName = Snapshot.FileName) and
+     FCache.Covers(First, Last) then
+  begin
+    FCaretLine := Editor.CursorTextXY.Y;
     Exit;
+  end;
 
   Reset;
   FEditor := Editor;
-  FChangeStamp := Stamp;
-  FSnapshot.FileName := Editor.FileName;
-  FSnapshot.LineNumber := Line;
+  FChangeStamp := Edit.ChangeStamp;
+  FModified := Edit.Modified;
+  FCaretLine := Editor.CursorTextXY.Y;
+  FCache.Snapshot.FileName := Editor.FileName;
+  FCache.Snapshot.FirstLine := Max(1, First - Height);
+  FCache.Snapshot.LastLine := Max(Last, Min(Edit.Lines.Count, Last + Height));
   FTimer.Enabled := True;
 end;
 
 procedure TLazGitEditor.Capture(Sender: TObject);
+var
+  Request: TBlameSnapshot;
 begin
   FTimer.Enabled := False;
   // Recheck the active editor before copying any text from the IDE.
   EditorChanged(Sender);
-  if Assigned(FEditor) and not FTimer.Enabled then
-    FSnapshot.Buffer := FEditor.SourceText;
+  if not Assigned(FEditor) or FTimer.Enabled then Exit;
+  // A cancelled worker may still be closing its Git process.
+  if Assigned(FWorker) then Exit;
+  Request := Snapshot;
+  Request.Buffer := FEditor.SourceText;
+  FWorker := TBlameWorker.Create(Request);
+  FWorker.Start;
+  FCompletion.Enabled := True;
+end;
+
+procedure TLazGitEditor.CheckResult(Sender: TObject);
+var
+  Current: Boolean;
+begin
+  if not FWorker.Finished then Exit;
+  FCompletion.Enabled := False;
+  FWorker.WaitFor;
+  EditorChanged(Sender);
+  Current := FWorker.Revision = Snapshot.Revision;
+  if Current then FCache.Page := FWorker.Page;
+  FreeAndNil(FWorker);
+  if not Current and Assigned(FEditor) and not FTimer.Enabled then Capture(Sender);
 end;
 
 end.
