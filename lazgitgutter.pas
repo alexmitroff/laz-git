@@ -36,16 +36,27 @@ const
   DeletionRed = TColor($4545E8);
 
 type
+  TMarker = (mkNone, mkAdded, mkModified, mkDeleted);
+
   TLazGitOverview = class(TSynGutterLineOverviewProvider)
   private
     FChanges: TGutterChanges;
-    FPixels: array of TColor;
+    FPixels: array of TMarker;
   protected
     procedure ReCalc; override;
     procedure Paint(Canvas: TCanvas; AClip: TRect; TopOffset: Integer); override;
   public
     procedure Update(const Changes: TGutterChanges);
   end;
+
+function AdditionColor(Edit: TCustomSynEdit): TColor;
+var
+  Native: TSynGutterChanges;
+begin
+  Native := TSynGutterChanges(Edit.Gutter.Parts.ByClass[TSynGutterChanges, 0]);
+  Result := clGreen;
+  if Assigned(Native) and (Native.SavedColor <> clNone) then Result := Native.SavedColor;
+end;
 
 procedure TLazGitOverview.Update(const Changes: TGutterChanges);
 begin
@@ -58,25 +69,27 @@ end;
 procedure TLazGitOverview.ReCalc;
 var
   Line, Y, First, Last: Integer;
+  Marker: TMarker;
 begin
   FPixels := nil;
   if (Height <= 0) or (Length(FChanges) = 0) then Exit;
   SetLength(FPixels, Height);
-  // Multiple lines can map to one pixel. Keep deletions visible over blue bars.
+  // When lines share a pixel, deletions take priority over edits, then additions.
   for Line := 0 to Min(High(FChanges), TextBuffer.Count) do
   begin
-    if gcAddedOrModified in FChanges[Line] then
+    if [gcAdded, gcModified] * FChanges[Line] <> [] then
     begin
+      if gcAdded in FChanges[Line] then Marker := mkAdded else Marker := mkModified;
       First := TextLineToPixel(Line);
       Last := Min(Height - 1, Max(First + 1, TextLineToPixelEnd(Line)));
       for Y := First to Last do
-        if FPixels[Y] <> DeletionRed then FPixels[Y] := ChangeBlue;
+        if FPixels[Y] < Marker then FPixels[Y] := Marker;
     end;
     if gcDeletedAfter in FChanges[Line] then
     begin
       First := TextLineToPixel(Line + 1);
       for Y := Max(0, First - 1) to Min(Height - 1, First + 1) do
-        FPixels[Y] := DeletionRed;
+        FPixels[Y] := mkDeleted;
     end;
   end;
 end;
@@ -84,7 +97,7 @@ end;
 procedure TLazGitOverview.Paint(Canvas: TCanvas; AClip: TRect; TopOffset: Integer);
 var
   First, Y, Stop, Third: Integer;
-  SavedColor: TColor;
+  SavedColor, AddedColor: TColor;
 begin
   if (Length(FPixels) = 0) or (SynEdit.Lines.Count <= SynEdit.LinesInWindow) then Exit;
   // Lazarus uses the left third for its yellow and green change markers.
@@ -94,12 +107,17 @@ begin
   Y := Max(0, AClip.Top - TopOffset);
   Stop := Min(Length(FPixels), AClip.Bottom - TopOffset);
   SavedColor := Canvas.Brush.Color;
+  AddedColor := AdditionColor(TCustomSynEdit(SynEdit));
   while Y < Stop do
   begin
     First := Y;
     repeat Inc(Y) until (Y = Stop) or (FPixels[Y] <> FPixels[First]);
-    if FPixels[First] = 0 then Continue;
-    Canvas.Brush.Color := FPixels[First];
+    case FPixels[First] of
+      mkNone: Continue;
+      mkAdded: Canvas.Brush.Color := AddedColor;
+      mkModified: Canvas.Brush.Color := ChangeBlue;
+      mkDeleted: Canvas.Brush.Color := DeletionRed;
+    end;
     Canvas.FillRect(Rect(AClip.Left, First + TopOffset, AClip.Right, Y + TopOffset));
   end;
   Canvas.Brush.Color := SavedColor;
@@ -195,7 +213,7 @@ end;
 procedure TLazGitGutter.Paint(Canvas: TCanvas; AClip: TRect; FirstLine, LastLine: Integer);
 var
   Row, Line, TopIndex, Y, H, Inset, Radius: Integer;
-  SavedColor: TColor;
+  SavedColor, AddedColor: TColor;
   SavedStyle: TBrushStyle;
 
   procedure Triangle(Center: Integer);
@@ -217,6 +235,7 @@ begin
   Inset := Width div 4;
   Radius := Min(Width div 2, H div 3);
   SavedColor := Canvas.Brush.Color;
+  AddedColor := AdditionColor(TCustomSynEdit(SynEdit));
   SavedStyle := Canvas.Brush.Style;
   try
     Canvas.Brush.Style := bsSolid;
@@ -226,9 +245,10 @@ begin
       Line := ViewedTextBuffer.DisplayView.ViewToTextIndex(TopIndex + Row) + 1;
       if (Line < 1) or (Line > SynEdit.Lines.Count) then Break;
       Y := AClip.Top + (Row - FirstLine) * H;
-      if (Line < Length(FChanges)) and (gcAddedOrModified in FChanges[Line]) then
+      if (Line < Length(FChanges)) and ([gcAdded, gcModified] * FChanges[Line] <> []) then
       begin
-        Canvas.Brush.Color := ChangeBlue;
+        if gcAdded in FChanges[Line] then Canvas.Brush.Color := AddedColor
+        else Canvas.Brush.Color := ChangeBlue;
         Canvas.FillRect(Rect(AClip.Left + Inset, Y, AClip.Left + Width - Inset, Y + H));
       end;
       if (Line <= Length(FChanges)) and (gcDeletedAfter in FChanges[Line - 1]) and

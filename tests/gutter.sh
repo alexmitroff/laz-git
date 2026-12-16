@@ -21,18 +21,20 @@ check() {
 
 check '' < "$file"
 git init -q
-check B1B2B3B4B5 < "$file"
+check A1A2A3A4A5 < "$file"
 git --literal-pathspecs add -- "$file"
-check B1B2B3B4B5 < "$file"
+check A1A2A3A4A5 < "$file"
 git -c user.name=Test -c user.email=test@example.org commit -qm baseline
 check '' <<< $'one\ntwo\nthree\nfour\nfive'
-check B2B4 <<< $'one\nTWO\nthree\nadded\nfour\nfive'
+check M2A4 <<< $'one\nTWO\nthree\nadded\nfour\nfive'
+check M2A3A4 <<< $'one\nTWO\nadded\nanother\nthree\nfour\nfive'
+check A1A7 <<< $'start\none\ntwo\nthree\nfour\nfive\nend'
 check D0D1D2 <<< $'two\nfour'
 check D1 <<< $'one\nfour\nfive'
-check B2D2 <<< $'one\nreplacement\nfour\nfive'
+check M2D2 <<< $'one\nreplacement\nfour\nfive'
 check D0 < /dev/null
 printf 'one\nstaged\nthree\nfour\nfive\n' > "$file"
 git --literal-pathspecs add -- "$file"
-check B2B5 <<< $'one\nstaged\nthree\nfour\nunsaved'
+check M2M5 <<< $'one\nstaged\nthree\nfour\nunsaved'
 check '' <<< $'one\ntwo\nthree\nfour\nfive'
 test -z "$(find . -name 'lazgit-*' -print -quit)"

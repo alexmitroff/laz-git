@@ -9,7 +9,7 @@ uses
 
 type
   // Lines are one-based. A deletion after line zero precedes the first line.
-  TGutterChange = (gcAddedOrModified, gcDeletedAfter);
+  TGutterChange = (gcAdded, gcModified, gcDeletedAfter);
   TGutterChanges = array of set of TGutterChange;
 
   TDiffWorker = class(TGitWorker)
@@ -70,8 +70,10 @@ begin
         Include(FChanges[First], gcDeletedAfter)
       else
       begin
-        for I := First to First + Count - 1 do
-          Include(FChanges[I], gcAddedOrModified);
+        // Pair replacements in order. Surplus new lines are additions.
+        for I := 0 to Count - 1 do
+          if I < OldCount then Include(FChanges[First + I], gcModified)
+          else Include(FChanges[First + I], gcAdded);
         if OldCount > Count then
           Include(FChanges[First + Count - 1], gcDeletedAfter);
       end;
@@ -102,7 +104,7 @@ begin
     // Include staged additions and untracked files, but not paths outside Git.
     if RunGit(Exe, Dir, ['--literal-pathspecs', 'ls-files', '--cached', '--others',
       '--exclude-standard', '--', Name], '', Output) and (Output <> '') then
-      for I := 1 to LineCount do Include(FChanges[I], gcAddedOrModified);
+      for I := 1 to LineCount do Include(FChanges[I], gcAdded);
     Exit;
   end;
   if Terminated or (Original = FBuffer) then Exit;
