@@ -115,6 +115,33 @@ begin
   if Terminated then FPage := nil;
 end;
 
+function FileUsesCRLF(const FileName: string): Boolean;
+var
+  Handle: THandle;
+  Sample: string;
+  Count, LF: Integer;
+  PreviousCR: Boolean;
+begin
+  Result := False;
+  Handle := FileOpen(FileName, fmOpenRead or fmShareDenyNone);
+  if Handle = THandle(-1) then Exit;
+  try
+    PreviousCR := False;
+    Sample := StringOfChar(#0, 4096);
+    repeat
+      Count := FileRead(Handle, Sample[1], Length(Sample));
+      if Count <= 0 then Exit;
+      SetLength(Sample, Count);
+      LF := Pos(#10, Sample);
+      if LF = 1 then Exit(PreviousCR);
+      if LF > 1 then Exit(Sample[LF - 1] = #13);
+      PreviousCR := Sample[Count] = #13;
+    until False;
+  finally
+    FileClose(Handle);
+  end;
+end;
+
 procedure TBlameWorker.Lookup;
 var
   Exe, Dir, Name, LineRange, Output, Fallback: string;
@@ -133,6 +160,9 @@ begin
     // SynEdit can place the caret on an empty line after the last newline.
     if (FSnapshot.Buffer = '') or (FSnapshot.Buffer[Length(FSnapshot.Buffer)] = #10) then
       FSnapshot.Buffer := FSnapshot.Buffer + #10;
+    // SynEdit can normalize CRLF to LF. Git compares the line endings too.
+    if FileUsesCRLF(FSnapshot.FileName) then
+      FSnapshot.Buffer := AdjustLineBreaks(FSnapshot.Buffer, tlbsCRLF);
     if RunGit(Exe, Dir, ['blame', '--line-porcelain', '-L', LineRange,
       '--contents', '-', '--', Name], FSnapshot.Buffer, Output) then
     begin

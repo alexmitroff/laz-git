@@ -52,6 +52,20 @@ check 3 '// You. Right now' < "$file"
 printf 'edited\nsecond\n' > "$file"
 check 1 '// You. Right now' < "$file"
 
+# Lazarus on Linux can supply LF text for a file committed with CRLF.
+file="$tmp/windows.pas"
+printf 'first\r\nsecond\r\nthird\r\n' > "$file"
+git -c core.autocrlf=false add -- "$file"
+GIT_AUTHOR_DATE='2026-01-02T10:00:00Z' git -c user.name=Alex \
+  -c user.email=alex@example.org commit -qm 'CRLF file'
+hash=$(git rev-parse HEAD)
+expected="// Alex · 2026-01-02 · ${hash:0:7} · CRLF file"
+page=$(./blame "$file" 1 3 <<< $'first\n  second\nthird')
+test "$page" = "$expected
+// You. Right now
+$expected"
+check 1 "$expected" < "$file"
+
 # Simulate Git hanging before reading a buffer larger than the pipe.
 mkdir bin
 cat > bin/git <<'EOF'
