@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="5">
+    <Name Value="LazGit"/>
+    <Type Value="DesignTime"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <SearchPaths>
+        <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/>
+      </SearchPaths>
+      <Other>
+        <CustomOptions Value="-Cr -Co -Ci -vwnh -Sew"/>
+      </Other>
+    </CompilerOptions>
+    <Description Value="Inline Git blame for the current line in the Lazarus source editor."/>
+    <Version Minor="1"/>
+    <Files>
+      <Item>
+        <Filename Value="lazgitregister.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="LazGitRegister"/>
+      </Item>
+    </Files>
+    <RequiredPkgs>
+      <Item>
+        <PackageName Value="IDEIntf"/>
+      </Item>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+  </Package>
+</CONFIG>
