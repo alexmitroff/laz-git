@@ -10,9 +10,10 @@ uses
 type
   TBranchWorker = class(TGitWorker)
   private
-    FDirectory, FBranch: string;
+    FDirectory, FBranch, FCommit: string;
     FWatchFD: Integer;
     FWatching: Boolean;
+    procedure WatchRef(Path: string);
   protected
     procedure Lookup; override;
   public
@@ -22,7 +23,7 @@ type
 
   TLazGitBranch = class(TLabel)
   private
-    FDirectory: string;
+    FDirectory, FCommit: string;
     FHasBranch: Boolean;
     FOnBranchChanged: TNotifyEvent;
     FTimer: TTimer;
@@ -59,6 +60,29 @@ begin
   FBranch := UnknownBranch;
 end;
 
+procedure TBranchWorker.WatchRef(Path: string);
+var
+  Parent: string;
+  Mask: cuint32;
+begin
+  if FWatchFD < 0 then Exit;
+  Mask := IN_CLOSE_WRITE or IN_MOVE_SELF or IN_DELETE_SELF or IN_ATTRIB;
+  while Path <> '' do
+  begin
+    if inotify_add_watch(FWatchFD, PChar(Path), Mask) >= 0 then
+    begin
+      FWatching := True;
+      Exit;
+    end;
+    // Unborn and packed branches have no loose ref until the next commit.
+    if fpGetErrno <> ESysENOENT then Exit;
+    Parent := ExtractFileDir(Path);
+    if Parent = Path then Exit;
+    Path := Parent;
+    Mask := IN_CREATE or IN_MOVED_TO or IN_MOVE_SELF or IN_DELETE_SELF;
+  end;
+end;
+
 procedure TBranchWorker.Lookup;
 var
   Exe, Output: string;
@@ -68,14 +92,23 @@ begin
   if Exe = '' then Exit;
   // Resolve the worktree-specific HEAD and watch it before reading the branch.
   if not RunGit(Exe, FDirectory, ['rev-parse', '--absolute-git-dir'], '', Output) then Exit;
-  if FWatchFD >= 0 then
-    FWatching := inotify_add_watch(FWatchFD, PChar(TrimRight(Output) + '/HEAD'),
-      IN_CLOSE_WRITE or IN_MOVE_SELF or IN_DELETE_SELF or IN_ATTRIB) >= 0;
+  WatchRef(TrimRight(Output) + '/HEAD');
   // symbolic-ref also works before the first commit. Detached HEAD has no branch.
-  if RunGit(Exe, FDirectory, ['symbolic-ref', '--quiet', '--short', 'HEAD'], '', Output) then
-    FBranch := Trim(Output)
-  else if RunGit(Exe, FDirectory, ['rev-parse', '--short', 'HEAD'], '', Output) then
+  if RunGit(Exe, FDirectory, ['symbolic-ref', '--quiet', 'HEAD'], '', Output) then
+  begin
+    // Linked worktrees keep branch refs in the shared Git directory.
     FBranch := Trim(Output);
+    if RunGit(Exe, FDirectory, ['rev-parse', '--path-format=absolute', '--git-path',
+      FBranch], '', Output) then WatchRef(TrimRight(Output));
+    if Pos('refs/heads/', FBranch) = 1 then Delete(FBranch, 1, Length('refs/heads/'));
+    if RunGit(Exe, FDirectory, ['rev-parse', '--verify', '--quiet', 'HEAD'], '', Output) then
+      FCommit := Trim(Output);
+  end
+  else if RunGit(Exe, FDirectory, ['rev-parse', '--short', 'HEAD'], '', Output) then
+  begin
+    FBranch := Trim(Output);
+    FCommit := FBranch;
+  end;
 end;
 
 constructor TLazGitBranch.Create(AOwner: TComponent);
@@ -159,8 +192,10 @@ begin
 end;
 
 procedure TLazGitBranch.CheckResult(Sender: TObject);
+type
+  TEventBuffer = array[0..511] of Byte;
 var
-  Event: inotify_event;
+  Event: TEventBuffer;
   Watching, BranchChanged: Boolean;
 begin
   if Assigned(FWorker) then
@@ -173,7 +208,9 @@ begin
       ScheduleRefresh;
       Exit;
     end;
-    BranchChanged := FHasBranch and (Caption <> FWorker.Branch);
+    BranchChanged := FHasBranch and
+      ((Caption <> FWorker.Branch) or (FCommit <> FWorker.FCommit));
+    FCommit := FWorker.FCommit;
     SetBranch(FWorker.Branch);
     FHasBranch := True;
     Watching := FWorker.FWatching;
@@ -190,8 +227,8 @@ begin
   end;
   if FWatchFD >= 0 then
   begin
-    // Nonblocking: no filesystem reads or Git processes while HEAD is unchanged.
-    Event := Default(inotify_event);
+    // Allow space for the filename in directory events. Reads never block.
+    Event := Default(TEventBuffer);
     if fpRead(FWatchFD, Event, SizeOf(Event)) > 0 then ScheduleRefresh;
     Exit;
   end;
