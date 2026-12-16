@@ -16,7 +16,6 @@ uses
 
 const
   GitWindowName = 'LazGitWindow';
-  GitIconName = 'lazgit';
 
 procedure CreateGitWindow(Sender: TObject; FormName: string;
   var AForm: TCustomForm; DisableAutoSizing: Boolean);
