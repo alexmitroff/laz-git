@@ -11,10 +11,12 @@ type
   TBranchWorker = class(TGitWorker)
   private
     FDirectory, FBranch: string;
+    FWatchFD: Integer;
+    FWatching: Boolean;
   protected
     procedure Lookup; override;
   public
-    constructor Create(const Directory: string);
+    constructor Create(const Directory: string; WatchFD: Integer);
     property Branch: string read FBranch;
   end;
 
@@ -24,6 +26,8 @@ type
     FTimer: TTimer;
     FWorker: TBranchWorker;
     FBar: TStatusBar;
+    FWatchFD: Integer;
+    procedure ScheduleRefresh;
     procedure BarVisibilityChanged(Sender: TObject);
     procedure CheckResult(Sender: TObject);
     procedure SetBranch(const Value: string);
@@ -36,15 +40,19 @@ type
 implementation
 
 uses
-  SysUtils, Controls, Math, Graphics;
+  SysUtils, Controls, Math, Graphics, BaseUnix, Linux;
 
 const
   UnknownBranch = '¯\_(ツ)_/¯';
 
-constructor TBranchWorker.Create(const Directory: string);
+// FPC 3.2.2 on x86-64 maps inotify_init1 to inotify_init, losing O_NONBLOCK.
+function InitWatch(Flags: cint): cint; cdecl; external 'c' name 'inotify_init1';
+
+constructor TBranchWorker.Create(const Directory: string; WatchFD: Integer);
 begin
   inherited Create(True);
   FDirectory := Directory;
+  FWatchFD := WatchFD;
   FBranch := UnknownBranch;
 end;
 
@@ -55,6 +63,11 @@ begin
   if FDirectory = '' then Exit;
   Exe := FileSearch('git', GetEnvironmentVariable('PATH'), []);
   if Exe = '' then Exit;
+  // Resolve the worktree-specific HEAD and watch it before reading the branch.
+  if not RunGit(Exe, FDirectory, ['rev-parse', '--absolute-git-dir'], '', Output) then Exit;
+  if FWatchFD >= 0 then
+    FWatching := inotify_add_watch(FWatchFD, PChar(TrimRight(Output) + '/HEAD'),
+      IN_CLOSE_WRITE or IN_MOVE_SELF or IN_DELETE_SELF or IN_ATTRIB) >= 0;
   // symbolic-ref also works before the first commit. Detached HEAD has no branch.
   if RunGit(Exe, FDirectory, ['symbolic-ref', '--quiet', '--short', 'HEAD'], '', Output) then
     FBranch := Trim(Output)
@@ -65,6 +78,7 @@ end;
 constructor TLazGitBranch.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FWatchFD := -1;
   FBar := AOwner as TStatusBar;
   Parent := FBar.Parent;
   Visible := FBar.Visible;
@@ -93,6 +107,7 @@ begin
     FBar.BorderSpacing.Left := 0;
   end;
   FWorker.Free;
+  if FWatchFD >= 0 then fpClose(FWatchFD);
   inherited Destroy;
 end;
 
@@ -124,24 +139,54 @@ begin
     if FWorker.FDirectory <> Dir then FWorker.Terminate;
     Exit;
   end;
+  ScheduleRefresh;
+end;
+
+procedure TLazGitBranch.ScheduleRefresh;
+begin
+  // Git usually replaces HEAD atomically. Discard the old inode's watch.
+  if FWatchFD >= 0 then fpClose(FWatchFD);
+  FWatchFD := -1;
+  FTimer.Interval := 50;
   FTimer.Enabled := True;
 end;
 
 procedure TLazGitBranch.CheckResult(Sender: TObject);
+var
+  Event: inotify_event;
+  Watching: Boolean;
 begin
   if Assigned(FWorker) then
   begin
     if not FWorker.Finished then Exit;
     FWorker.WaitFor;
-    if (FWorker.FDirectory = FDirectory) and not FWorker.Terminated then
+    if FWorker.Terminated or (FWorker.FDirectory <> FDirectory) then
     begin
-      SetBranch(FWorker.Branch);
-      FTimer.Enabled := False;
+      FreeAndNil(FWorker);
+      ScheduleRefresh;
+      Exit;
     end;
+    SetBranch(FWorker.Branch);
+    Watching := FWorker.FWatching;
     FreeAndNil(FWorker);
+    FTimer.Interval := 250;
+    FTimer.Enabled := Watching;
+    if not Watching and (FWatchFD >= 0) then
+    begin
+      fpClose(FWatchFD);
+      FWatchFD := -1;
+    end;
+    Exit;
   end;
-  if not FTimer.Enabled then Exit;
-  FWorker := TBranchWorker.Create(FDirectory);
+  if FWatchFD >= 0 then
+  begin
+    // Nonblocking: no filesystem reads or Git processes while HEAD is unchanged.
+    Event := Default(inotify_event);
+    if fpRead(FWatchFD, Event, SizeOf(Event)) > 0 then ScheduleRefresh;
+    Exit;
+  end;
+  FWatchFD := InitWatch(IN_NONBLOCK or IN_CLOEXEC);
+  FWorker := TBranchWorker.Create(FDirectory, FWatchFD);
   FWorker.Start;
 end;
 
