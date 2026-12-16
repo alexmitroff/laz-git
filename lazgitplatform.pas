@@ -4,7 +4,7 @@ unit LazGitPlatform;
 
 interface
 
-{$IFDEF LINUX}
+{$IF DEFINED(LINUX)}
 uses
   LazGitPlatformLinux;
 
@@ -12,6 +12,22 @@ type
   TGitProcessPlatform = TLinuxGitProcess;
   TGitFilePlatform = TLinuxGitFiles;
   TGitWatcher = TLinuxGitWatcher;
+{$ELSEIF DEFINED(DARWIN)}
+uses
+  LazGitPlatformDarwin;
+
+type
+  TGitProcessPlatform = TDarwinGitProcess;
+  TGitFilePlatform = TDarwinGitFiles;
+  TGitWatcher = TDarwinGitWatcher;
+{$ELSEIF DEFINED(WINDOWS)}
+uses
+  LazGitPlatformWindows;
+
+type
+  TGitProcessPlatform = TWindowsGitProcess;
+  TGitFilePlatform = TWindowsGitFiles;
+  TGitWatcher = TWindowsGitWatcher;
 {$ELSE}
   {$FATAL LazGit platform support is not implemented for this target}
 {$ENDIF}

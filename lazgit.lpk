@@ -45,6 +45,16 @@
         <UnitName Value="LazGitPlatformLinux"/>
       </Item>
       <Item>
+        <Filename Value="lazgitplatformdarwin.pas"/>
+        <AddToUsesPkgSection Value="False"/>
+        <UnitName Value="LazGitPlatformDarwin"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitplatformwindows.pas"/>
+        <AddToUsesPkgSection Value="False"/>
+        <UnitName Value="LazGitPlatformWindows"/>
+      </Item>
+      <Item>
         <Filename Value="lazgitworker.pas"/>
         <UnitName Value="LazGitWorker"/>
       </Item>
