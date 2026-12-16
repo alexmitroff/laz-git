@@ -16,6 +16,10 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="lazgitmessage.pas"/>
+        <UnitName Value="LazGitMessage"/>
+      </Item>
+      <Item>
         <Filename Value="lazgitform.pas"/>
         <UnitName Value="LazGitForm"/>
       </Item>

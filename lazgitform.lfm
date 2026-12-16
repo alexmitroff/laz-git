@@ -2,4 +2,12 @@ object LazGitWindow: TLazGitWindow
   Height = 480
   Width = 360
   Caption = 'Git'
+  object MessageLabel: TLabel
+    Align = alTop
+    BorderSpacing.Left = 8
+    BorderSpacing.Top = 8
+    BorderSpacing.Right = 8
+    Caption = 'Message (Ctrl+Enter to commit)'
+    ShowAccelChar = False
+  end
 end

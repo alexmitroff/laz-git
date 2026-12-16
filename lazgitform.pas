@@ -5,13 +5,14 @@ unit LazGitForm;
 interface
 
 uses
-  Classes, Forms;
+  Classes, Forms, StdCtrls;
 
 const
   GitIconName = 'lazgit';
 
 type
   TLazGitWindow = class(TForm)
+    MessageLabel: TLabel;
   private
     procedure UpdateWindowMenu(Sender: TObject);
   public
@@ -22,13 +23,25 @@ type
 implementation
 
 uses
-  IDEImagesIntf, MenuIntf;
+  Controls, IDEImagesIntf, MenuIntf, LazGitMessage;
 
 {$R *.lfm}
 
 constructor TLazGitWindow.Create(AOwner: TComponent);
+var
+  MessageBox: TLazGitMessage;
 begin
   inherited Create(AOwner);
+  MessageBox := TLazGitMessage.Create(Self);
+  MessageBox.Top := ClientHeight;
+  MessageBox.Align := alTop;
+  MessageBox.BorderSpacing.Around := Scale96ToFont(8);
+  MessageBox.Height := Scale96ToFont(22);
+  MessageBox.WordWrap := True;
+  MessageBox.WantReturns := True;
+  MessageBox.WantTabs := False;
+  MessageBox.Parent := Self;
+  ActiveControl := MessageBox;
   // Inactive docked tabs can still appear in the Window menu.
   mnuWindow.AddHandlerOnShow(@UpdateWindowMenu);
 end;
