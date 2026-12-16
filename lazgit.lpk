@@ -16,6 +16,10 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="lazgitoverlay.pas"/>
+        <UnitName Value="LazGitOverlay"/>
+      </Item>
+      <Item>
         <Filename Value="lazgiteditor.pas"/>
         <UnitName Value="LazGitEditor"/>
       </Item>

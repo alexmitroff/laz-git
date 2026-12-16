@@ -6,7 +6,7 @@ unit LazGitEditor;
 interface
 
 uses
-  Classes, ExtCtrls, SrcEditorIntf, LazGitBlame;
+  Classes, ExtCtrls, SrcEditorIntf, LazGitBlame, LazGitOverlay;
 
 type
   TPartialBlameCache = record
@@ -20,6 +20,7 @@ type
   private
     FTimer, FCompletion: TTimer;
     FWorker: TBlameWorker;
+    FOverlay: TLazGitOverlay;
     FCache: TPartialBlameCache;
     FCaretLine: Integer;
     FModified: Boolean;
@@ -62,6 +63,7 @@ end;
 constructor TLazGitEditor.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FOverlay := TLazGitOverlay.Create(Self);
   FTimer := TTimer.Create(Self);
   FTimer.Enabled := False;
   FTimer.Interval := 300;
@@ -94,6 +96,7 @@ end;
 
 procedure TLazGitEditor.Reset;
 begin
+  FOverlay.Clear;
   FTimer.Enabled := False;
   if Assigned(FWorker) then FWorker.Terminate;
   FCache.Page := nil;
@@ -141,6 +144,7 @@ begin
      FCache.Covers(First, Last) then
   begin
     FCaretLine := Editor.CursorTextXY.Y;
+    FOverlay.Show(Edit, FCaretLine, Annotation);
     Exit;
   end;
 
@@ -181,7 +185,11 @@ begin
   FWorker.WaitFor;
   EditorChanged(Sender);
   Current := FWorker.Revision = Snapshot.Revision;
-  if Current then FCache.Page := FWorker.Page;
+  if Current then
+  begin
+    FCache.Page := FWorker.Page;
+    FOverlay.Show(TCustomSynEdit(FEditor.EditorControl), FCaretLine, Annotation);
+  end;
   FreeAndNil(FWorker);
   if not Current and Assigned(FEditor) and not FTimer.Enabled then Capture(Sender);
 end;
