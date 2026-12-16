@@ -16,6 +16,10 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="lazgitdiff.pas"/>
+        <UnitName Value="LazGitDiff"/>
+      </Item>
+      <Item>
         <Filename Value="lazgitworker.pas"/>
         <UnitName Value="LazGitWorker"/>
       </Item>

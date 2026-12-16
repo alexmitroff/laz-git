@@ -13,7 +13,7 @@ type
     procedure Execute; override;
     procedure Lookup; virtual; abstract;
     function RunGit(const Exe, Dir: string; const Args: array of string;
-      const Input: string; out Output: string): Boolean;
+      const Input: string; out Output: string; ExpectedExitCode: Integer = 0): Boolean;
   end;
 
 implementation
@@ -33,7 +33,7 @@ begin
 end;
 
 function TGitWorker.RunGit(const Exe, Dir: string; const Args: array of string;
-  const Input: string; out Output: string): Boolean;
+  const Input: string; out Output: string; ExpectedExitCode: Integer): Boolean;
 type
   TChunk = array[0..8191] of Byte;
 var
@@ -92,7 +92,7 @@ begin
           Sleep(5);
         end;
       until False;
-      Result := Git.ExitStatus = 0;
+      Result := Git.ExitCode = ExpectedExitCode;
     finally
       if Git.Running then Git.Terminate(1);
     end;
