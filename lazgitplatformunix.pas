@@ -5,6 +5,11 @@ unit LazGitPlatformUnix;
 interface
 
 type
+  TUnixGitFiles = class
+  public
+    class function CreateTempFile(out FileName: string): THandle; static;
+  end;
+
   TUnixGitProcess = class
   public
     class function FindGit: string; static;
@@ -18,6 +23,15 @@ implementation
 
 uses
   SysUtils, BaseUnix;
+
+function MakeTempFile(Template: PChar): cint; cdecl; external 'c' name 'mkstemp';
+
+class function TUnixGitFiles.CreateTempFile(out FileName: string): THandle;
+begin
+  FileName := GetTempDir + 'lazgit-XXXXXX';
+  Result := MakeTempFile(PChar(FileName));
+  if Result < 0 then RaiseLastOSError;
+end;
 
 class function TUnixGitProcess.FindGit: string;
 begin

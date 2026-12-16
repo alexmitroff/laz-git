@@ -27,9 +27,7 @@ type
 implementation
 
 uses
-  Classes, SysUtils, StrUtils, BaseUnix;
-
-function MakeTempFile(Template: PChar): cint; cdecl; external 'c' name 'mkstemp';
+  Classes, SysUtils, StrUtils, LazGitPlatform;
 
 constructor TDiffWorker.Create(const FileName, Buffer: string);
 begin
@@ -86,7 +84,7 @@ end;
 procedure TDiffWorker.Lookup;
 var
   Dir, Name, Original, Output, Temp: string;
-  FileHandle, I, LineCount: Integer;
+  I, LineCount: Integer;
 begin
   if (FFileName = '') or (Executable = '') then Exit;
   Dir := ExtractFileDir(ExpandFileName(FFileName));
@@ -108,16 +106,8 @@ begin
   if Terminated or (Original = FBuffer) then Exit;
 
   // Only the committed blob goes into a private temporary file. Send edits on stdin.
-  Temp := GetTempDir + 'lazgit-XXXXXX';
-  FileHandle := MakeTempFile(PChar(Temp));
-  if FileHandle < 0 then RaiseLastOSError;
+  Temp := WriteGitTempFile(Original);
   try
-    try
-      if (Original <> '') and
-         (FileWrite(FileHandle, Original[1], Length(Original)) <> Length(Original)) then Exit;
-    finally
-      FileClose(FileHandle);
-    end;
     // --no-index returns 1 when differences exist.
     if RunGit(Dir, ['diff', '--no-index', '--no-color', '--no-ext-diff',
       '--no-textconv', '--text', '--ignore-cr-at-eol', '--unified=0',
