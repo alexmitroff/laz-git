@@ -12,9 +12,13 @@
         <CustomOptions Value="-Cr -Co -Ci -vwnh -Sew"/>
       </Other>
     </CompilerOptions>
-    <Description Value="Inline Git blame and current branch in the Lazarus source editor."/>
+    <Description Value="Inline Git blame, gutter changes and current branch in the Lazarus source editor."/>
     <Version Minor="1"/>
     <Files>
+      <Item>
+        <Filename Value="lazgitgutter.pas"/>
+        <UnitName Value="LazGitGutter"/>
+      </Item>
       <Item>
         <Filename Value="lazgitdiff.pas"/>
         <UnitName Value="LazGitDiff"/>

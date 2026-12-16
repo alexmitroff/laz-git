@@ -47,7 +47,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, SynEdit, ComCtrls;
+  SysUtils, Math, SynEdit, ComCtrls, LazGitGutter;
 
 function TPartialBlameCache.Covers(First, Last: Integer): Boolean;
 begin
@@ -175,6 +175,7 @@ var
   Editor: TSourceEditorInterface;
   Edit: TCustomSynEdit;
   First, Last, Height: Integer;
+  DocumentChanged: Boolean;
 begin
   if not Assigned(SourceEditorManagerIntf) then
   begin
@@ -191,9 +192,9 @@ begin
   Height := Max(1, Edit.LinesInWindow);
   First := Max(1, Edit.TopLine);
   Last := Max(First, Edit.ScreenXYToTextXY(Point(1, Height + 1)).Y);
-  if (Editor = FEditor) and (Edit.ChangeStamp = FChangeStamp) and
-     (Edit.Modified = FModified) and (Editor.FileName = Snapshot.FileName) and
-     FCache.Covers(First, Last) then
+  DocumentChanged := (Editor <> FEditor) or (Edit.ChangeStamp <> FChangeStamp) or
+    (Editor.FileName <> Snapshot.FileName);
+  if not DocumentChanged and (Edit.Modified = FModified) and FCache.Covers(First, Last) then
   begin
     FCaretLine := Editor.CursorTextXY.Y;
     FOverlay.Show(Edit, FCaretLine, Annotation);
@@ -211,6 +212,7 @@ begin
   FCache.Snapshot.FirstLine := Max(1, First - Height);
   FCache.Snapshot.LastLine := Max(Last, Min(Edit.Lines.Count, Last + Height));
   FTimer.Enabled := True;
+  if DocumentChanged then TLazGitGutter.Schedule(Edit, Editor.FileName);
 end;
 
 procedure TLazGitEditor.Capture(Sender: TObject);
