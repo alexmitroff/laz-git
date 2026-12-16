@@ -12,9 +12,17 @@
         <CustomOptions Value="-Cr -Co -Ci -vwnh -Sew"/>
       </Other>
     </CompilerOptions>
-    <Description Value="Inline Git blame for the current line in the Lazarus source editor."/>
+    <Description Value="Inline Git blame and current branch in the Lazarus source editor."/>
     <Version Minor="1"/>
     <Files>
+      <Item>
+        <Filename Value="lazgitworker.pas"/>
+        <UnitName Value="LazGitWorker"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitbranch.pas"/>
+        <UnitName Value="LazGitBranch"/>
+      </Item>
       <Item>
         <Filename Value="lazgitoverlay.pas"/>
         <UnitName Value="LazGitOverlay"/>

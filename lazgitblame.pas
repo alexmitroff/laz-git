@@ -5,7 +5,7 @@ unit LazGitBlame;
 interface
 
 uses
-  Classes;
+  Classes, LazGitWorker;
 
 type
   TBlameSnapshot = record
@@ -16,15 +16,13 @@ type
 
   TBlamePage = array of string;
 
-  TBlameWorker = class(TThread)
+  TBlameWorker = class(TGitWorker)
   private
     FSnapshot: TBlameSnapshot;
     FPage: TBlamePage;
-    function RunGit(const Exe, Dir: string; const Args: array of string;
-      const Input: string; out Output: string): Boolean;
-    procedure Lookup;
     procedure ParsePage(const Output: string);
   protected
+    procedure Lookup; override;
     procedure Execute; override;
   public
     constructor Create(const Snapshot: TBlameSnapshot);
@@ -35,7 +33,7 @@ type
 implementation
 
 uses
-  SysUtils, DateUtils, Process, BaseUnix;
+  SysUtils, DateUtils;
 
 const
   MissingGit = '// Git is not installed';
@@ -108,88 +106,13 @@ begin
 end;
 
 procedure TBlameWorker.Execute;
-var
-  Signals: TSigSet;
 begin
-  // An early Git exit must not deliver SIGPIPE to the IDE.
-  Signals := Default(TSigSet);
-  fpSigAddSet(Signals, SIGPIPE);
-  fpSigProcMask(SIG_BLOCK, @Signals, nil);
   try
-    Lookup;
+    inherited Execute;
   finally
     FSnapshot.Buffer := '';
   end;
   if Terminated then FPage := nil;
-end;
-
-function TBlameWorker.RunGit(const Exe, Dir: string; const Args: array of string;
-  const Input: string; out Output: string): Boolean;
-type
-  TChunk = array[0..8191] of Byte;
-var
-  Git: TProcess;
-  Chunk: TChunk;
-  Count, Flags: Integer;
-  Sent: SizeInt;
-  StartTime: QWord;
-  Progress: Boolean;
-begin
-  Result := False;
-  Output := '';
-  if Terminated then Exit;
-  Git := TProcess.Create(nil);
-  try
-    Git.Executable := Exe;
-    Git.CurrentDirectory := Dir;
-    Git.Options := [poUsePipes, poStderrToOutput];
-    Git.Parameters.AddStrings(Args);
-    Git.Execute;
-    try
-      // Feed stdin and drain output together, even for buffers larger than a pipe.
-      Flags := fpFcntl(Git.Input.Handle, F_GETFL);
-      if (Flags < 0) or (fpFcntl(Git.Input.Handle, F_SETFL, Flags or O_NONBLOCK) < 0) then
-        RaiseLastOSError;
-      Sent := 0;
-      Chunk := Default(TChunk);
-      StartTime := GetTickCount64;
-      repeat
-        if Terminated then Exit;
-        if GetTickCount64 - StartTime > 15000 then
-          raise EProcess.Create('Git lookup timed out');
-        Progress := False;
-        if Sent < Length(Input) then
-        begin
-          Count := fpWrite(Git.Input.Handle, Input[Sent + 1], Length(Input) - Sent);
-          if Count > 0 then
-          begin
-            Inc(Sent, Count);
-            Progress := True;
-          end
-          else if not (fpGetErrno in [ESysEAGAIN, ESysEINTR]) then Exit;
-        end;
-        if (Sent = Length(Input)) and Assigned(Git.Input) then Git.CloseInput;
-        if Git.Output.NumBytesAvailable > 0 then
-        begin
-          Count := Git.Output.Read(Chunk, SizeOf(Chunk));
-          if Count <= 0 then Exit;
-          SetLength(Output, Length(Output) + Count);
-          Move(Chunk, Output[Length(Output) - Count + 1], Count);
-          Progress := True;
-        end;
-        if not Progress then
-        begin
-          if not Git.Running and (Git.Output.NumBytesAvailable = 0) then Break;
-          Sleep(5);
-        end;
-      until False;
-      Result := Git.ExitStatus = 0;
-    finally
-      if Git.Running then Git.Terminate(1);
-    end;
-  finally
-    Git.Free;
-  end;
 end;
 
 procedure TBlameWorker.Lookup;

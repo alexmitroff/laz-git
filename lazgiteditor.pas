@@ -27,6 +27,7 @@ type
     FEditor: TSourceEditorInterface;
     FChangeStamp: Int64;
     procedure EditorChanged({%H-}Sender: TObject);
+    procedure RefreshBranch(Sender: TObject);
     procedure EditorDestroyed(Sender: TObject);
     procedure Capture(Sender: TObject);
     procedure CheckResult(Sender: TObject);
@@ -42,7 +43,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, SynEdit;
+  SysUtils, Math, SynEdit, ComCtrls, LazGitBranch;
 
 function TPartialBlameCache.Covers(First, Last: Integer): Boolean;
 begin
@@ -74,6 +75,7 @@ begin
   FCompletion.OnTimer := @CheckResult;
   SourceEditorManagerIntf.RegisterChangeEvent(semEditorActivate, @EditorChanged);
   SourceEditorManagerIntf.RegisterChangeEvent(semWindowActivate, @EditorChanged);
+  SourceEditorManagerIntf.RegisterChangeEvent(semWindowFocused, @RefreshBranch);
   SourceEditorManagerIntf.RegisterChangeEvent(semEditorStatus, @EditorChanged);
   SourceEditorManagerIntf.RegisterChangeEvent(semEditorDestroy, @EditorDestroyed);
   EditorChanged(nil);
@@ -87,6 +89,7 @@ begin
   begin
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorActivate, @EditorChanged);
     SourceEditorManagerIntf.UnregisterChangeEvent(semWindowActivate, @EditorChanged);
+    SourceEditorManagerIntf.UnregisterChangeEvent(semWindowFocused, @RefreshBranch);
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorStatus, @EditorChanged);
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorDestroy, @EditorDestroyed);
   end;
@@ -116,6 +119,25 @@ end;
 procedure TLazGitEditor.EditorDestroyed(Sender: TObject);
 begin
   if Sender = FEditor then Reset;
+end;
+
+procedure TLazGitEditor.RefreshBranch(Sender: TObject);
+var
+  Window: TSourceEditorWindowInterface;
+  Bar: TComponent;
+  Branch: TLazGitBranch;
+begin
+  Window := SourceEditorManagerIntf.ActiveSourceWindow;
+  if (Window = nil) or (Window.ActiveEditor = nil) then Exit;
+  Bar := Window.FindComponent('StatusBar');
+  if not (Bar is TStatusBar) then Exit;
+  Branch := TLazGitBranch(Bar.FindComponent('LazGitBranchLabel'));
+  if Branch = nil then
+  begin
+    Branch := TLazGitBranch.Create(Bar);
+    Branch.Name := 'LazGitBranchLabel';
+  end;
+  Branch.UpdateBranch(Window.ActiveEditor.FileName, Sender <> nil);
 end;
 
 procedure TLazGitEditor.EditorChanged(Sender: TObject);
@@ -148,6 +170,8 @@ begin
     Exit;
   end;
 
+  if (Editor <> FEditor) or (Editor.FileName <> Snapshot.FileName) then
+    RefreshBranch(nil);
   Reset;
   FEditor := Editor;
   FChangeStamp := Edit.ChangeStamp;
