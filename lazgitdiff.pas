@@ -85,12 +85,10 @@ end;
 
 procedure TDiffWorker.Lookup;
 var
-  Dir, Name, Exe, Original, Output, Temp: string;
+  Dir, Name, Original, Output, Temp: string;
   FileHandle, I, LineCount: Integer;
 begin
-  if FFileName = '' then Exit;
-  Exe := FileSearch('git', GetEnvironmentVariable('PATH'), []);
-  if Exe = '' then Exit;
+  if (FFileName = '') or (Executable = '') then Exit;
   Dir := ExtractFileDir(ExpandFileName(FFileName));
   Name := ExtractFileName(FFileName);
   LineCount := 0;
@@ -99,10 +97,10 @@ begin
   if (FBuffer <> '') and (FBuffer[Length(FBuffer)] <> #10) then Inc(LineCount);
   SetLength(FChanges, LineCount + 1);
 
-  if not RunGit(Exe, Dir, ['cat-file', 'blob', 'HEAD:./' + Name], '', Original) then
+  if not RunGit(Dir, ['cat-file', 'blob', 'HEAD:./' + Name], '', Original) then
   begin
     // Include staged additions and untracked files, but not paths outside Git.
-    if RunGit(Exe, Dir, ['--literal-pathspecs', 'ls-files', '--cached', '--others',
+    if RunGit(Dir, ['--literal-pathspecs', 'ls-files', '--cached', '--others',
       '--exclude-standard', '--', Name], '', Output) and (Output <> '') then
       for I := 1 to LineCount do Include(FChanges[I], gcAdded);
     Exit;
@@ -121,7 +119,7 @@ begin
       FileClose(FileHandle);
     end;
     // --no-index returns 1 when differences exist.
-    if RunGit(Exe, Dir, ['diff', '--no-index', '--no-color', '--no-ext-diff',
+    if RunGit(Dir, ['diff', '--no-index', '--no-color', '--no-ext-diff',
       '--no-textconv', '--text', '--ignore-cr-at-eol', '--unified=0',
       '--inter-hunk-context=0', '--', Temp, '-'], FBuffer, Output, 1) then
       ParseDiff(Output);

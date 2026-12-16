@@ -85,26 +85,24 @@ end;
 
 procedure TBranchWorker.Lookup;
 var
-  Exe, Output: string;
+  Output: string;
 begin
-  if FDirectory = '' then Exit;
-  Exe := FileSearch('git', GetEnvironmentVariable('PATH'), []);
-  if Exe = '' then Exit;
+  if (FDirectory = '') or (Executable = '') then Exit;
   // Resolve the worktree-specific HEAD and watch it before reading the branch.
-  if not RunGit(Exe, FDirectory, ['rev-parse', '--absolute-git-dir'], '', Output) then Exit;
+  if not RunGit(FDirectory, ['rev-parse', '--absolute-git-dir'], '', Output) then Exit;
   WatchRef(TrimRight(Output) + '/HEAD');
   // symbolic-ref also works before the first commit. Detached HEAD has no branch.
-  if RunGit(Exe, FDirectory, ['symbolic-ref', '--quiet', 'HEAD'], '', Output) then
+  if RunGit(FDirectory, ['symbolic-ref', '--quiet', 'HEAD'], '', Output) then
   begin
     // Linked worktrees keep branch refs in the shared Git directory.
     FBranch := Trim(Output);
-    if RunGit(Exe, FDirectory, ['rev-parse', '--path-format=absolute', '--git-path',
+    if RunGit(FDirectory, ['rev-parse', '--path-format=absolute', '--git-path',
       FBranch], '', Output) then WatchRef(TrimRight(Output));
     if Pos('refs/heads/', FBranch) = 1 then Delete(FBranch, 1, Length('refs/heads/'));
-    if RunGit(Exe, FDirectory, ['rev-parse', '--verify', '--quiet', 'HEAD'], '', Output) then
+    if RunGit(FDirectory, ['rev-parse', '--verify', '--quiet', 'HEAD'], '', Output) then
       FCommit := Trim(Output);
   end
-  else if RunGit(Exe, FDirectory, ['rev-parse', '--short', 'HEAD'], '', Output) then
+  else if RunGit(FDirectory, ['rev-parse', '--short', 'HEAD'], '', Output) then
   begin
     FBranch := Trim(Output);
     FCommit := FBranch;

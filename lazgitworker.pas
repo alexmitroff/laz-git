@@ -9,56 +9,52 @@ uses
 
 type
   TGitWorker = class(TThread)
+  private
+    FExecutable: string;
   protected
+    property Executable: string read FExecutable;
     procedure Execute; override;
     procedure Lookup; virtual; abstract;
-    function RunGit(const Exe, Dir: string; const Args: array of string;
+    function RunGit(const Dir: string; const Args: array of string;
       const Input: string; out Output: string; ExpectedExitCode: Integer = 0): Boolean;
   end;
 
 implementation
 
 uses
-  SysUtils, Process, BaseUnix;
+  SysUtils, Process, LazGitPlatform;
 
 procedure TGitWorker.Execute;
-var
-  Signals: TSigSet;
 begin
-  // An early Git exit must not deliver SIGPIPE to the IDE.
-  Signals := Default(TSigSet);
-  fpSigAddSet(Signals, SIGPIPE);
-  fpSigProcMask(SIG_BLOCK, @Signals, nil);
+  TGitProcessPlatform.PrepareThread;
+  FExecutable := TGitProcessPlatform.FindGit;
   Lookup;
 end;
 
-function TGitWorker.RunGit(const Exe, Dir: string; const Args: array of string;
+function TGitWorker.RunGit(const Dir: string; const Args: array of string;
   const Input: string; out Output: string; ExpectedExitCode: Integer): Boolean;
 type
   TChunk = array[0..8191] of Byte;
 var
   Git: TProcess;
   Chunk: TChunk;
-  Count, Flags: Integer;
-  Sent: SizeInt;
+  Count, Sent: SizeInt;
   StartTime: QWord;
   Progress: Boolean;
 begin
   Result := False;
   Output := '';
-  if Terminated then Exit;
+  if Terminated or (FExecutable = '') then Exit;
   Git := TProcess.Create(nil);
   try
-    Git.Executable := Exe;
+    Git.Executable := FExecutable;
     Git.CurrentDirectory := Dir;
     Git.Options := [poUsePipes, poStderrToOutput];
     Git.Parameters.AddStrings(Args);
     Git.Execute;
     try
       // Feed stdin and drain output together, even for buffers larger than a pipe.
-      Flags := fpFcntl(Git.Input.Handle, F_GETFL);
-      if (Flags < 0) or (fpFcntl(Git.Input.Handle, F_SETFL, Flags or O_NONBLOCK) < 0) then
-        RaiseLastOSError;
+      TGitProcessPlatform.PrepareInput(Git.Input.Handle);
       Sent := 0;
       Chunk := Default(TChunk);
       StartTime := GetTickCount64;
@@ -69,13 +65,13 @@ begin
         Progress := False;
         if Sent < Length(Input) then
         begin
-          Count := fpWrite(Git.Input.Handle, Input[Sent + 1], Length(Input) - Sent);
+          Count := TGitProcessPlatform.WriteInput(Git.Input.Handle, Input[Sent + 1], Length(Input) - Sent);
+          if Count < 0 then Exit;
           if Count > 0 then
           begin
             Inc(Sent, Count);
             Progress := True;
-          end
-          else if not (fpGetErrno in [ESysEAGAIN, ESysEINTR]) then Exit;
+          end;
         end;
         if (Sent = Length(Input)) and Assigned(Git.Input) then Git.CloseInput;
         if Git.Output.NumBytesAvailable > 0 then

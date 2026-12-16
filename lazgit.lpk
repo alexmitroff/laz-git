@@ -36,6 +36,15 @@
         <UnitName Value="LazGitDiff"/>
       </Item>
       <Item>
+        <Filename Value="lazgitplatform.pas"/>
+        <UnitName Value="LazGitPlatform"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitplatformunix.pas"/>
+        <AddToUsesPkgSection Value="False"/>
+        <UnitName Value="LazGitPlatformUnix"/>
+      </Item>
+      <Item>
         <Filename Value="lazgitworker.pas"/>
         <UnitName Value="LazGitWorker"/>
       </Item>

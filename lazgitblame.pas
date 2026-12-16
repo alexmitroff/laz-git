@@ -144,13 +144,12 @@ end;
 
 procedure TBlameWorker.Lookup;
 var
-  Exe, Dir, Name, LineRange, Output, Fallback: string;
+  Dir, Name, LineRange, Output, Fallback: string;
   I: Integer;
 begin
   if (FSnapshot.FirstLine < 1) or (FSnapshot.LastLine < FSnapshot.FirstLine) then Exit;
   SetLength(FPage, FSnapshot.LastLine - FSnapshot.FirstLine + 1);
-  Exe := FileSearch('git', GetEnvironmentVariable('PATH'), []);
-  if Exe = '' then Fallback := MissingGit
+  if Executable = '' then Fallback := MissingGit
   else if FSnapshot.FileName = '' then Fallback := Untracked
   else
   begin
@@ -163,16 +162,16 @@ begin
     // SynEdit can normalize CRLF to LF. Git compares the line endings too.
     if FileUsesCRLF(FSnapshot.FileName) then
       FSnapshot.Buffer := AdjustLineBreaks(FSnapshot.Buffer, tlbsCRLF);
-    if RunGit(Exe, Dir, ['blame', '--line-porcelain', '-L', LineRange,
+    if RunGit(Dir, ['blame', '--line-porcelain', '-L', LineRange,
       '--contents', '-', '--', Name], FSnapshot.Buffer, Output) then
     begin
       ParsePage(Output);
       Exit;
     end;
     // Only probe the index and HEAD when blame failed.
-    if not RunGit(Exe, Dir, ['--literal-pathspecs', 'ls-files',
+    if not RunGit(Dir, ['--literal-pathspecs', 'ls-files',
       '--error-unmatch', '--', Name], '', Output) then Fallback := Untracked
-    else if not RunGit(Exe, Dir, ['cat-file', '-e', 'HEAD:./' + Name], '', Output)
+    else if not RunGit(Dir, ['cat-file', '-e', 'HEAD:./' + Name], '', Output)
       then Fallback := Uncommitted
     else Exit;
   end;
