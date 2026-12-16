@@ -16,6 +16,10 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="lazgiteditor.pas"/>
+        <UnitName Value="LazGitEditor"/>
+      </Item>
+      <Item>
         <Filename Value="lazgitblame.pas"/>
         <UnitName Value="LazGitBlame"/>
       </Item>
@@ -26,6 +30,12 @@
       </Item>
     </Files>
     <RequiredPkgs>
+      <Item>
+        <PackageName Value="SynEdit"/>
+      </Item>
+      <Item>
+        <PackageName Value="LCL"/>
+      </Item>
       <Item>
         <PackageName Value="IDEIntf"/>
       </Item>
