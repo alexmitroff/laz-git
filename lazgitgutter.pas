@@ -15,6 +15,7 @@ type
     FFileName: string;
     FPending: Boolean;
     FChanges: TGutterChanges;
+    procedure SetChanges(const Changes: TGutterChanges);
     procedure UpdateDiff(Sender: TObject);
   protected
     function PreferedWidth: Integer; override;
@@ -28,7 +29,104 @@ type
 implementation
 
 uses
-  SysUtils, Math, SynGutterChanges;
+  SysUtils, Math, SynGutterChanges, SynGutterLineOverview;
+
+const
+  ChangeBlue = TColor($EE8E30);
+  DeletionRed = TColor($4545E8);
+
+type
+  TLazGitOverview = class(TSynGutterLineOverviewProvider)
+  private
+    FChanges: TGutterChanges;
+    FPixels: array of TColor;
+  protected
+    procedure ReCalc; override;
+    procedure Paint(Canvas: TCanvas; AClip: TRect; TopOffset: Integer); override;
+  public
+    procedure Update(const Changes: TGutterChanges);
+  end;
+
+procedure TLazGitOverview.Update(const Changes: TGutterChanges);
+begin
+  FChanges := Changes;
+  if Height <> GutterPart.Height then Height := GutterPart.Height
+  else ReCalc;
+  if Height > 0 then InvalidatePixelLines(0, Height - 1);
+end;
+
+procedure TLazGitOverview.ReCalc;
+var
+  Line, Y, First, Last: Integer;
+begin
+  FPixels := nil;
+  if (Height <= 0) or (Length(FChanges) = 0) then Exit;
+  SetLength(FPixels, Height);
+  // Multiple lines can map to one pixel. Keep deletions visible over blue bars.
+  for Line := 0 to Min(High(FChanges), TextBuffer.Count) do
+  begin
+    if gcAddedOrModified in FChanges[Line] then
+    begin
+      First := TextLineToPixel(Line);
+      Last := Min(Height - 1, Max(First + 1, TextLineToPixelEnd(Line)));
+      for Y := First to Last do
+        if FPixels[Y] <> DeletionRed then FPixels[Y] := ChangeBlue;
+    end;
+    if gcDeletedAfter in FChanges[Line] then
+    begin
+      First := TextLineToPixel(Line + 1);
+      for Y := Max(0, First - 1) to Min(Height - 1, First + 1) do
+        FPixels[Y] := DeletionRed;
+    end;
+  end;
+end;
+
+procedure TLazGitOverview.Paint(Canvas: TCanvas; AClip: TRect; TopOffset: Integer);
+var
+  First, Y, Stop, Third: Integer;
+  SavedColor: TColor;
+begin
+  if (Length(FPixels) = 0) or (SynEdit.Lines.Count <= SynEdit.LinesInWindow) then Exit;
+  // Lazarus uses the left third for its yellow and green change markers.
+  Third := Round((AClip.Right - AClip.Left) / 3);
+  Inc(AClip.Left, Third);
+  Dec(AClip.Right, Third);
+  Y := Max(0, AClip.Top - TopOffset);
+  Stop := Min(Length(FPixels), AClip.Bottom - TopOffset);
+  SavedColor := Canvas.Brush.Color;
+  while Y < Stop do
+  begin
+    First := Y;
+    repeat Inc(Y) until (Y = Stop) or (FPixels[Y] <> FPixels[First]);
+    if FPixels[First] = 0 then Continue;
+    Canvas.Brush.Color := FPixels[First];
+    Canvas.FillRect(Rect(AClip.Left, First + TopOffset, AClip.Right, Y + TopOffset));
+  end;
+  Canvas.Brush.Color := SavedColor;
+end;
+
+procedure TLazGitGutter.SetChanges(const Changes: TGutterChanges);
+var
+  Overview: TSynGutterLineOverview;
+  Provider: TLazGitOverview;
+  I: Integer;
+begin
+  FChanges := Changes;
+  SynEdit.InvalidateGutter;
+  Overview := TSynGutterLineOverview(TCustomSynEdit(SynEdit).RightGutter.Parts.ByClass[
+    TSynGutterLineOverview, 0]);
+  if Overview = nil then Exit;
+  for I := 0 to Overview.Providers.Count - 1 do
+    if Overview.Providers[I] is TLazGitOverview then
+    begin
+      TLazGitOverview(Overview.Providers[I]).Update(Changes);
+      Exit;
+    end;
+  if Length(Changes) = 0 then Exit;
+  Provider := TLazGitOverview.Create(Overview.Providers);
+  Provider.Priority := 10;
+  Provider.Update(Changes);
+end;
 
 constructor TLazGitGutter.Create(AnOwner: TComponent);
 begin
@@ -66,12 +164,11 @@ begin
   end;
   Strip.FTimer.Enabled := False;
   if Assigned(Strip.FWorker) then Strip.FWorker.Terminate;
-  Strip.FChanges := nil;
+  Strip.SetChanges(nil);
   Strip.FFileName := FileName;
   Strip.FPending := True;
   Strip.FTimer.Interval := 300;
   Strip.FTimer.Enabled := True;
-  Edit.InvalidateGutter;
 end;
 
 procedure TLazGitGutter.UpdateDiff(Sender: TObject);
@@ -81,7 +178,7 @@ begin
     if not FWorker.Finished then Exit;
     FWorker.WaitFor;
     if not FPending and not Assigned(FWorker.FatalException) then
-      FChanges := FWorker.Changes;
+      SetChanges(FWorker.Changes);
     FreeAndNil(FWorker);
   end;
   if FPending then
@@ -93,7 +190,6 @@ begin
     Exit;
   end;
   FTimer.Enabled := False;
-  SynEdit.InvalidateGutter;
 end;
 
 procedure TLazGitGutter.Paint(Canvas: TCanvas; AClip: TRect; FirstLine, LastLine: Integer);
@@ -106,7 +202,7 @@ var
   var
     Offset, Span: Integer;
   begin
-    Canvas.Brush.Color := RGBToColor(232, 69, 69);
+    Canvas.Brush.Color := DeletionRed;
     for Offset := -Radius to Radius do
     begin
       Span := Width - Abs(Offset) * Width div (Radius + 1);
@@ -132,7 +228,7 @@ begin
       Y := AClip.Top + (Row - FirstLine) * H;
       if (Line < Length(FChanges)) and (gcAddedOrModified in FChanges[Line]) then
       begin
-        Canvas.Brush.Color := RGBToColor(48, 142, 238);
+        Canvas.Brush.Color := ChangeBlue;
         Canvas.FillRect(Rect(AClip.Left + Inset, Y, AClip.Left + Width - Inset, Y + H));
       end;
       if (Line <= Length(FChanges)) and (gcDeletedAfter in FChanges[Line - 1]) and
