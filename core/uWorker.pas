@@ -7,7 +7,12 @@ interface
 uses
   Classes, Process;
 
+const
+  MaxGitOutputBytes = 16 * 1024 * 1024;
+
 type
+  EGitOutputLimit = class(EProcess);
+
   TGitWorker = class(TThread)
   private
     FExecutable: string;
@@ -69,6 +74,13 @@ begin
     begin
       Count := Git.Output.Read(Chunk, SizeOf(Chunk));
       if Count <= 0 then Exit;
+      // stdout and stderr share this pipe. Never parse a truncated Git response.
+      if Count > MaxGitOutputBytes - Length(Output) then
+      begin
+        Output := '';
+        raise EGitOutputLimit.CreateFmt('Git output exceeded %d MiB',
+          [MaxGitOutputBytes div (1024 * 1024)]);
+      end;
       SetLength(Output, Length(Output) + Count);
       Move(Chunk, Output[Length(Output) - Count + 1], Count);
       Progress := True;

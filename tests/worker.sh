@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fpc -Cr -Co -Ci -vwnh -Sew -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/worker.pas
+cd "$tmp"
+
+# One extra byte on stderr must stop the command before it finishes.
+cat > git <<'EOF'
+#!/bin/sh
+head -c "$1" /dev/zero
+if [ "$2" = overflow ]; then
+  echo "$$" > pid
+  printf x >&2
+  exec sleep 60
+fi
+EOF
+chmod +x git
+PATH="$tmp:$PATH" timeout 35 ./worker
+test -s pid
+if kill -0 "$(cat pid)" 2>/dev/null; then
+  echo 'Oversized Git command still running' >&2
+  exit 1
+fi
