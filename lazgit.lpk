@@ -17,6 +17,10 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="core/uSettings.pas"/>
+        <UnitName Value="uSettings"/>
+      </Item>
+      <Item>
         <Filename Value="core/uTheme.pas"/>
         <UnitName Value="uTheme"/>
       </Item>

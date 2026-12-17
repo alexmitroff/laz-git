@@ -10,7 +10,7 @@ implementation
 
 uses
   Classes, Forms, Controls, Graphics, IDEWindowIntf, IDEImagesIntf, MenuIntf,
-  uEditor, uProjects, uMessage, uForm;
+  uEditor, uProjects, uMessage, uForm, uSettings;
 
 // Regenerate with: lazres images/lazgiticons.res images/lazgit*.png
 {$R images/lazgiticons.res}
@@ -45,6 +45,7 @@ end;
 
 procedure Register;
 begin
+  GitSettings.Load;
   RegisterNoIcon([TLazGitMessage]);
   TLazGitEditor.Create(Application);
   Projects := TLazGitProjects.Create(Application);
