@@ -6,7 +6,7 @@
     <CompilerOptions>
       <Version Value="11"/>
       <SearchPaths>
-        <OtherUnitFiles Value="core;integration;source_editor;form;form/frame"/>
+        <OtherUnitFiles Value="core;integration;source_editor;form;form/frame;options"/>
         <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/>
       </SearchPaths>
       <Other>
@@ -16,6 +16,14 @@
     <Description Value="Inline Git blame, gutter changes and current branch in the Lazarus source editor."/>
     <Version Minor="1"/>
     <Files>
+      <Item>
+        <Filename Value="options/uColors.pas"/>
+        <UnitName Value="uColors"/>
+      </Item>
+      <Item>
+        <Filename Value="options/uColors.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
       <Item>
         <Filename Value="core/uSettings.pas"/>
         <UnitName Value="uSettings"/>

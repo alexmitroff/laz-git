@@ -8,7 +8,7 @@ uses
   IDEOptionsIntf, uTheme;
 
 type
-  TLazGitSettings = class(TAbstractIDEOptions)
+  TLazGitSettings = class(TAbstractIDEEnvironmentOptions)
   private
     FTheme: TLazGitTheme;
   public

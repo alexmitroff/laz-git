@@ -1,0 +1,4 @@
+object LazGitColorsFrame: TLazGitColorsFrame
+  Width = 480
+  Height = 360
+end
