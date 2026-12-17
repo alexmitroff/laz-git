@@ -24,6 +24,7 @@ type
     function EditorColor(Role: TGitColorRole; Foreground, Background: TColor;
       SavedColor: TColor = clNone): TColor;
     function WindowColor(Role: TGitColorRole): TColor;
+    function WindowTextColor: TColor;
   end;
 
 implementation
@@ -57,16 +58,20 @@ begin
   Result := Resolve(Role, Foreground, Background, SavedColor);
 end;
 
+function TLazGitTheme.WindowTextColor: TColor;
+begin
+  if Overrides[gcrSectionBackground] = clDefault then Result := clBtnText
+  else if ColorToGray(Overrides[gcrSectionBackground]) < 128 then Result := clWhite
+  else Result := clBlack;
+end;
+
 function TLazGitTheme.WindowColor(Role: TGitColorRole): TColor;
 var
-  Foreground, Background: TColor;
+  Background: TColor;
 begin
-  Foreground := clBtnText;
   Background := Overrides[gcrSectionBackground];
-  if Background = clDefault then Background := clBtnFace
-  else if ColorToGray(Background) < 128 then Foreground := clWhite
-  else Foreground := clBlack;
-  Result := Resolve(Role, Foreground, Background, clNone);
+  if Background = clDefault then Background := clBtnFace;
+  Result := Resolve(Role, WindowTextColor, Background, clNone);
 end;
 
 function TLazGitTheme.Resolve(Role: TGitColorRole; Foreground, Background,

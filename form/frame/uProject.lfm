@@ -6,8 +6,8 @@ object LazGitProjectFrame: TLazGitProjectFrame
     Height = 256
     Align = alTop
     AutoSize = True
-    BevelOuter = bvNone
-    BorderStyle = bsSingle
+    BevelOuter = bvRaised
+    ParentBackground = False
     Caption = ''
     object ProjectLabel: TLabel
       Align = alTop
@@ -67,6 +67,7 @@ object LazGitProjectFrame: TLazGitProjectFrame
       OnClick = CommitButtonClick
     end
     object StagedFiles: TPanel
+      ParentBackground = False
       Top = 176
       Align = alTop
       AutoSize = True
@@ -84,6 +85,7 @@ object LazGitProjectFrame: TLazGitProjectFrame
       end
     end
     object ChangedFiles: TPanel
+      ParentBackground = False
       Top = 216
       Align = alTop
       AutoSize = True

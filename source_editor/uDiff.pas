@@ -9,7 +9,7 @@ uses
 
 type
   // Lines are one-based. A deletion after line zero precedes the first line.
-  TGutterChange = (gcAdded, gcModified, gcDeletedAfter);
+  TGutterChange = (gcAdded, gcUntracked, gcModified, gcDeletedAfter);
   TGutterChanges = array of set of TGutterChange;
 
   TDiffWorker = class(TGitWorker)
@@ -85,6 +85,7 @@ procedure TDiffWorker.Lookup;
 var
   Dir, Name, Original, Output, Temp: string;
   I, LineCount: Integer;
+  Kind: TGutterChange;
 begin
   if (FFileName = '') or (Executable = '') then Exit;
   Dir := ExtractFileDir(ExpandFileName(FFileName));
@@ -98,9 +99,12 @@ begin
   if not RunGit(Dir, ['cat-file', 'blob', 'HEAD:./' + Name], '', Original) then
   begin
     // Include staged additions and untracked files, but not paths outside Git.
-    if RunGit(Dir, ['--literal-pathspecs', 'ls-files', '--cached', '--others',
+    if RunGit(Dir, ['--literal-pathspecs', 'ls-files', '-t', '--cached', '--others',
       '--exclude-standard', '--', Name], '', Output) and (Output <> '') then
-      for I := 1 to LineCount do Include(FChanges[I], gcAdded);
+    begin
+      if Output[1] = '?' then Kind := gcUntracked else Kind := gcAdded;
+      for I := 1 to LineCount do Include(FChanges[I], Kind);
+    end;
     Exit;
   end;
   if Terminated or (Original = FBuffer) then Exit;

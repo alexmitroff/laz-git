@@ -26,6 +26,7 @@ type
     FProject: TLazGitProject;
     FStatusTimer: TTimer;
     FStatusWorker: TStatusWorker;
+    procedure ApplyTheme(Sender: TObject; Restore: Boolean);
     procedure RefreshStatus(Sender: TObject);
     procedure UpdateFiles(Panel: TPanel; const Files: TFileStatuses; Staged: Boolean);
     procedure UpdateBranch(Sender: TObject);
@@ -39,7 +40,7 @@ type
 implementation
 
 uses
-  Controls, SysUtils, LazUTF8, uFileRow;
+  Controls, SysUtils, LazUTF8, uFileRow, uSettings, uTheme;
 
 {$R *.lfm}
 
@@ -52,6 +53,8 @@ begin
   FProject.Branch.OnCaptionChanged := @UpdateBranch;
   UpdateBranch(nil);
   MessageBox.Text := FProject.CommitMessage;
+  ApplyTheme(nil, False);
+  GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   AutoSize := True;
   FStatusTimer := TTimer.Create(Self);
   FStatusTimer.Interval := 50;
@@ -60,9 +63,35 @@ end;
 
 destructor TLazGitProjectFrame.Destroy;
 begin
+  if Assigned(GitSettings) then GitSettings.RemoveHandlerAfterWrite(@ApplyTheme);
   if Assigned(FProject) then FProject.Branch.OnCaptionChanged := nil;
   FStatusWorker.Free;
   inherited Destroy;
+end;
+
+procedure TLazGitProjectFrame.ApplyTheme(Sender: TObject; Restore: Boolean);
+
+  procedure UpdateList(Panel: TPanel);
+  var
+    I: Integer;
+  begin
+    Panel.Color := Color;
+    for I := 1 to Panel.ControlCount - 1 do
+      TLazGitFileRow(Panel.Controls[I]).ApplyTheme;
+  end;
+
+begin
+  if Restore then Exit;
+  Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
+  ProjectPanel.Color := Color;
+  ProjectPanel.BevelColor := GitSettings.Theme.WindowColor(gcrProjectBorder);
+  ProjectLabel.Font.Color := GitSettings.Theme.WindowColor(gcrProjectHeading);
+  BranchLabel.Font.Color := GitSettings.Theme.WindowColor(gcrBranchName);
+  MessageLabel.Font.Color := GitSettings.Theme.WindowTextColor;
+  StagedHeading.Font.Color := MessageLabel.Font.Color;
+  ChangedHeading.Font.Color := MessageLabel.Font.Color;
+  UpdateList(StagedFiles);
+  UpdateList(ChangedFiles);
 end;
 
 procedure TLazGitProjectFrame.RefreshStatus(Sender: TObject);
@@ -99,6 +128,7 @@ var
   Item: TFileStatus;
   Row: TLazGitFileRow;
   Index: Integer;
+  Code: Char;
 begin
   // Keep the heading at index zero and reuse rows between refreshes.
   Index := 1;
@@ -106,11 +136,8 @@ begin
   try
     for Item in Files do
     begin
-      if Staged then
-      begin
-        if not Item.Staged then Continue;
-      end
-      else if not Item.Changed then Continue;
+      if Staged then Code := Item.IndexCode else Code := Item.WorkTreeCode;
+      if Code = ' ' then Continue;
       if Index < Panel.ControlCount then
         Row := Panel.Controls[Index] as TLazGitFileRow
       else
@@ -122,7 +149,7 @@ begin
         with Panel.Controls[Index - 1] do Row.Top := Top + Height + 1;
         Row.Parent := Panel;
       end;
-      Row.SetFile(Item);
+      Row.SetFile(Item.Path, Code);
       Inc(Index);
     end;
     while Panel.ControlCount > Index do Panel.Controls[Panel.ControlCount - 1].Free;

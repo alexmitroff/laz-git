@@ -10,7 +10,7 @@ uses
 type
   TFileStatus = record
     Path: string;
-    Staged, Changed, Untracked: Boolean;
+    IndexCode, WorkTreeCode: Char;
   end;
   TFileStatuses = array of TFileStatus;
 
@@ -62,9 +62,9 @@ begin
     with FFiles[Count] do
     begin
       Path := Copy(Output, Offset + 3, Stop - Offset - 3);
-      Untracked := X = '?';
-      Staged := not (Untracked or Conflict) and (X <> ' ');
-      Changed := Untracked or Conflict or (Y <> ' ');
+      // Conflicts and untracked paths appear only in Changed Files.
+      if Conflict or (X = '?') then IndexCode := ' ' else IndexCode := X;
+      if Conflict then WorkTreeCode := 'U' else WorkTreeCode := Y;
     end;
     Inc(Count);
     Offset := Stop + 1;

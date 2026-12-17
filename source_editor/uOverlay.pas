@@ -25,17 +25,7 @@ type
 implementation
 
 uses
-  Graphics, LCLIntf, Types;
-
-function MutedColor(Foreground, Background: TColor): TColor;
-begin
-  Foreground := ColorToRGB(Foreground);
-  Background := ColorToRGB(Background);
-  Result := RGBToColor(
-    (Red(Foreground) + Red(Background)) div 2,
-    (Green(Foreground) + Green(Background)) div 2,
-    (Blue(Foreground) + Blue(Background)) div 2);
-end;
+  Graphics, LCLIntf, Types, uSettings, uTheme;
 
 destructor TLazGitOverlay.Destroy;
 begin
@@ -106,7 +96,7 @@ begin
   try
     IntersectClipRect(Canvas.Handle, Visible.Left, Visible.Top, Visible.Right, Visible.Bottom);
     Canvas.Font.Assign(FEdit.Font);
-    Canvas.Font.Color := MutedColor(FEdit.Font.Color, FEdit.Color);
+    Canvas.Font.Color := GitSettings.Theme.EditorColor(gcrInlineBlame, FEdit.Font.Color, FEdit.Color);
     Canvas.Brush.Style := bsClear;
     Inc(Pos.Y, (FEdit.LineHeight - Canvas.TextHeight('Mg')) div 2);
     Canvas.TextOut(Pos.X, Pos.Y, FText);

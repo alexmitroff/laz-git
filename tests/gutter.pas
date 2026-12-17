@@ -25,6 +25,7 @@ begin
     for I := 0 to High(Worker.Changes) do
     begin
       if gcAdded in Worker.Changes[I] then Write('A', I);
+      if gcUntracked in Worker.Changes[I] then Write('U', I);
       if gcModified in Worker.Changes[I] then Write('M', I);
       if gcDeletedAfter in Worker.Changes[I] then Write('D', I);
     end;

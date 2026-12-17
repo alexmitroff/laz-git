@@ -50,6 +50,7 @@ type
     FTracker: TBranchTracker;
     FOnBranchChanged: TNotifyEvent;
     procedure BarVisibilityChanged(Sender: TObject);
+    procedure ApplyTheme(Sender: TObject; Restore: Boolean);
     procedure UpdateCaption(Sender: TObject);
     procedure BranchChanged(Sender: TObject);
   public
@@ -62,7 +63,7 @@ type
 implementation
 
 uses
-  SysUtils, Controls, Math, Graphics;
+  SysUtils, Controls, Math, Graphics, uSettings, uTheme;
 
 constructor TBranchWorker.Create(const Directory: string; Watcher: TGitWatcher);
 begin
@@ -110,6 +111,8 @@ begin
   Alignment := taCenter;
   Layout := tlCenter;
   Font.Assign(FBar.Font);
+  ApplyTheme(nil, False);
+  GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   // Lazarus addresses its built-in panels by index. Reserve space beside panel 0.
   AnchorParallel(akTop, 0, FBar);
   AnchorParallel(akBottom, 0, FBar);
@@ -121,12 +124,19 @@ end;
 
 destructor TLazGitBranch.Destroy;
 begin
+  if Assigned(GitSettings) then GitSettings.RemoveHandlerAfterWrite(@ApplyTheme);
   if not (csDestroying in FBar.ComponentState) then
   begin
     FBar.RemoveHandlerOnVisibleChanged(@BarVisibilityChanged);
     FBar.BorderSpacing.Left := 0;
   end;
   inherited Destroy;
+end;
+
+procedure TLazGitBranch.ApplyTheme(Sender: TObject; Restore: Boolean);
+begin
+  if not Restore then
+    Font.Color := GitSettings.Theme.EditorColor(gcrBranchName, FBar.Font.Color, FBar.Color);
 end;
 
 constructor TBranchTracker.Create(AOwner: TComponent);

@@ -21,7 +21,7 @@ check() {
 
 check '' < "$file"
 git init -q
-check A1A2A3A4A5 < "$file"
+check U1U2U3U4U5 < "$file"
 git --literal-pathspecs add -- "$file"
 check A1A2A3A4A5 < "$file"
 git -c user.name=Test -c user.email=test@example.org commit -qm baseline

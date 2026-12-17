@@ -5,7 +5,7 @@ unit uForm;
 interface
 
 uses
-  Classes, Forms, uProjects, uChanges;
+  Classes, Forms, uProjects, uChanges, uGraph;
 
 const
   GitIconName = 'lazgit';
@@ -15,6 +15,8 @@ type
     ScrollBox: TScrollBox;
   private
     FChanges: TLazGitChangesFrame;
+    FGraph: TLazGitGraphFrame;
+    procedure ApplyTheme(Sender: TObject; Restore: Boolean);
     procedure UpdateWindowMenu(Sender: TObject);
   public
     procedure BindProjects(Projects: TLazGitProjects);
@@ -25,31 +27,42 @@ type
 implementation
 
 uses
-  Controls, IDEImagesIntf, MenuIntf, uGraph;
+  Controls, IDEImagesIntf, MenuIntf, uSettings, uTheme;
 
 {$R *.lfm}
 
 constructor TLazGitWindow.Create(AOwner: TComponent);
-var
-  Graph: TLazGitGraphFrame;
 begin
   inherited Create(AOwner);
   FChanges := TLazGitChangesFrame.Create(Self);
   FChanges.Align := alTop;
   FChanges.Parent := ScrollBox;
-  Graph := TLazGitGraphFrame.Create(Self);
-  Graph.Top := FChanges.Height;
-  Graph.Align := alTop;
-  Graph.Parent := ScrollBox;
+  FGraph := TLazGitGraphFrame.Create(Self);
+  FGraph.Top := FChanges.Height;
+  FGraph.Align := alTop;
+  FGraph.Parent := ScrollBox;
+  ApplyTheme(nil, False);
+  GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   // Inactive docked tabs can still appear in the Window menu.
   mnuWindow.AddHandlerOnShow(@UpdateWindowMenu);
 end;
 
 destructor TLazGitWindow.Destroy;
 begin
+  if Assigned(GitSettings) then GitSettings.RemoveHandlerAfterWrite(@ApplyTheme);
   if Assigned(mnuWindow) and not Application.Terminated then
     mnuWindow.RemoveHandlerOnShow(@UpdateWindowMenu);
   inherited Destroy;
+end;
+
+procedure TLazGitWindow.ApplyTheme(Sender: TObject; Restore: Boolean);
+begin
+  if Restore then Exit;
+  ScrollBox.Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
+  FChanges.Color := ScrollBox.Color;
+  FGraph.Color := ScrollBox.Color;
+  FChanges.Heading.Font.Color := GitSettings.Theme.WindowTextColor;
+  FGraph.Heading.Font.Color := FChanges.Heading.Font.Color;
 end;
 
 procedure TLazGitWindow.BindProjects(Projects: TLazGitProjects);
