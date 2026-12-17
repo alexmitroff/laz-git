@@ -41,7 +41,6 @@ var
       Button.Font.Name := IconFont;
       // Child alignment can be deferred until the project panel finishes sizing.
       Button.Font.Height := -(Height * 2 div 3);
-      Button.Font.Color := clBtnText;
       Button.Caption := Icon;
     end
     else
@@ -95,6 +94,9 @@ end;
 procedure TLazGitFileRow.ApplyTheme;
 begin
   Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
+  OpenButton.Font.Color := GitSettings.Theme.WindowTextColor;
+  ReverseButton.Font.Color := OpenButton.Font.Color;
+  StageButton.Font.Color := OpenButton.Font.Color;
   FileLabel.Font.Color := GitSettings.Theme.WindowColor(FRole);
   StatusLabel.Font.Color := FileLabel.Font.Color;
 end;

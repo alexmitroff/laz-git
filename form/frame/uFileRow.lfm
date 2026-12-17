@@ -15,6 +15,9 @@ object LazGitFileRow: TLazGitFileRow
     Align = alRight
     BorderSpacing.Left = 2
     Caption = 'O'
+    Cursor = crHandPoint
+    Flat = True
+    Transparent = True
     Hint = 'Open in source editor'
     ShowHint = True
   end
@@ -24,6 +27,9 @@ object LazGitFileRow: TLazGitFileRow
     Align = alRight
     BorderSpacing.Left = 2
     Caption = 'R'
+    Cursor = crHandPoint
+    Flat = True
+    Transparent = True
     Hint = 'Reverse all changes'
     ShowHint = True
   end
@@ -33,6 +39,9 @@ object LazGitFileRow: TLazGitFileRow
     Align = alRight
     BorderSpacing.Left = 2
     Caption = 'S'
+    Cursor = crHandPoint
+    Flat = True
+    Transparent = True
     Hint = 'Stage file'
     ShowHint = True
   end
