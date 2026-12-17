@@ -5,7 +5,7 @@ unit uProject;
 interface
 
 uses
-  Classes, Forms, ExtCtrls, StdCtrls, uMessage, uProjects;
+  Classes, Forms, ExtCtrls, StdCtrls, uMessage, uProjects, uStatus;
 
 type
   TLazGitProjectFrame = class(TFrame)
@@ -15,11 +15,19 @@ type
     MessageLabel: TLabel;
     MessageBox: TLazGitMessage;
     CommitButton: TButton;
+    StagedFiles: TPanel;
+    StagedHeading: TLabel;
+    ChangedFiles: TPanel;
+    ChangedHeading: TLabel;
     procedure CommitButtonClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
     procedure MessageChanged(Sender: TObject);
   private
     FProject: TLazGitProject;
+    FStatusTimer: TTimer;
+    FStatusWorker: TStatusWorker;
+    procedure RefreshStatus(Sender: TObject);
+    procedure UpdateFiles(Panel: TPanel; const Files: TFileStatuses; Staged: Boolean);
     procedure UpdateBranch(Sender: TObject);
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -31,7 +39,7 @@ type
 implementation
 
 uses
-  Controls, SysUtils, LazUTF8;
+  Controls, SysUtils, LazUTF8, uFileRow;
 
 {$R *.lfm}
 
@@ -45,12 +53,82 @@ begin
   UpdateBranch(nil);
   MessageBox.Text := FProject.CommitMessage;
   AutoSize := True;
+  FStatusTimer := TTimer.Create(Self);
+  FStatusTimer.Interval := 50;
+  FStatusTimer.OnTimer := @RefreshStatus;
 end;
 
 destructor TLazGitProjectFrame.Destroy;
 begin
   if Assigned(FProject) then FProject.Branch.OnCaptionChanged := nil;
+  FStatusWorker.Free;
   inherited Destroy;
+end;
+
+procedure TLazGitProjectFrame.RefreshStatus(Sender: TObject);
+begin
+  if Assigned(FStatusWorker) then
+  begin
+    if not FStatusWorker.Finished then Exit;
+    FStatusWorker.WaitFor;
+    try
+      if FStatusWorker.Success then
+      begin
+        UpdateFiles(StagedFiles, FStatusWorker.Files, True);
+        UpdateFiles(ChangedFiles, FStatusWorker.Files, False);
+      end;
+    finally
+      FreeAndNil(FStatusWorker);
+      FStatusTimer.Interval := 2000;
+    end;
+    Exit;
+  end;
+  if not Assigned(FProject) or not IsVisible then
+  begin
+    FStatusTimer.Interval := 500;
+    Exit;
+  end;
+  FStatusWorker := TStatusWorker.Create(FProject.Root);
+  FStatusWorker.Start;
+  FStatusTimer.Interval := 50;
+end;
+
+procedure TLazGitProjectFrame.UpdateFiles(Panel: TPanel;
+  const Files: TFileStatuses; Staged: Boolean);
+var
+  Item: TFileStatus;
+  Row: TLazGitFileRow;
+  Index: Integer;
+begin
+  // Keep the heading at index zero and reuse rows between refreshes.
+  Index := 1;
+  Panel.DisableAutoSizing;
+  try
+    for Item in Files do
+    begin
+      if Staged then
+      begin
+        if not Item.Staged then Continue;
+      end
+      else if not Item.Changed then Continue;
+      if Index < Panel.ControlCount then
+        Row := Panel.Controls[Index] as TLazGitFileRow
+      else
+      begin
+        Row := TLazGitFileRow.Create(Panel);
+        Row.Name := '';
+        Row.Align := alTop;
+        Row.BorderSpacing.Top := Scale96ToFont(2);
+        with Panel.Controls[Index - 1] do Row.Top := Top + Height + 1;
+        Row.Parent := Panel;
+      end;
+      Row.SetFile(Item);
+      Inc(Index);
+    end;
+    while Panel.ControlCount > Index do Panel.Controls[Panel.ControlCount - 1].Free;
+  finally
+    Panel.EnableAutoSizing;
+  end;
 end;
 
 procedure TLazGitProjectFrame.Notification(AComponent: TComponent; Operation: TOperation);

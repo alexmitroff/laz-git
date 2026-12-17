@@ -17,6 +17,18 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="core/uStatus.pas"/>
+        <UnitName Value="uStatus"/>
+      </Item>
+      <Item>
+        <Filename Value="form/frame/uFileRow.pas"/>
+        <UnitName Value="uFileRow"/>
+      </Item>
+      <Item>
+        <Filename Value="form/frame/uFileRow.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
         <Filename Value="form/uProjects.pas"/>
         <UnitName Value="uProjects"/>
       </Item>

@@ -1,9 +1,9 @@
 object LazGitProjectFrame: TLazGitProjectFrame
   Width = 350
-  Height = 180
+  Height = 256
   object ProjectPanel: TPanel
     Width = 350
-    Height = 180
+    Height = 256
     Align = alTop
     AutoSize = True
     BevelOuter = bvNone
@@ -65,6 +65,40 @@ object LazGitProjectFrame: TLazGitProjectFrame
       Caption = 'Commit'
       TabOrder = 1
       OnClick = CommitButtonClick
+    end
+    object StagedFiles: TPanel
+      Top = 176
+      Align = alTop
+      AutoSize = True
+      BevelOuter = bvNone
+      BorderSpacing.Left = 16
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
+      Caption = ''
+      TabOrder = 2
+      object StagedHeading: TLabel
+        Align = alTop
+        Caption = 'Staged Files'
+        Font.Style = [fsBold]
+        ParentFont = False
+      end
+    end
+    object ChangedFiles: TPanel
+      Top = 216
+      Align = alTop
+      AutoSize = True
+      BevelOuter = bvNone
+      BorderSpacing.Left = 16
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
+      Caption = ''
+      TabOrder = 3
+      object ChangedHeading: TLabel
+        Align = alTop
+        Caption = 'Changed Files'
+        Font.Style = [fsBold]
+        ParentFont = False
+      end
     end
   end
 end

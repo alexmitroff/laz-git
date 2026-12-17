@@ -1,0 +1,49 @@
+object LazGitFileRow: TLazGitFileRow
+  Width = 300
+  Height = 24
+  object FileLabel: TLabel
+    Align = alClient
+    AutoSize = False
+    Caption = 'file.pas'
+    Layout = tlCenter
+    ShowAccelChar = False
+    ShowHint = True
+  end
+  object OpenButton: TSpeedButton
+    Left = 202
+    Width = 24
+    Align = alRight
+    BorderSpacing.Left = 2
+    Caption = 'O'
+    Hint = 'Open in source editor'
+    ShowHint = True
+  end
+  object ReverseButton: TSpeedButton
+    Left = 228
+    Width = 24
+    Align = alRight
+    BorderSpacing.Left = 2
+    Caption = 'R'
+    Hint = 'Reverse all changes'
+    ShowHint = True
+  end
+  object StageButton: TSpeedButton
+    Left = 254
+    Width = 24
+    Align = alRight
+    BorderSpacing.Left = 2
+    Caption = 'S'
+    Hint = 'Stage file'
+    ShowHint = True
+  end
+  object StatusLabel: TLabel
+    Left = 278
+    Width = 22
+    Align = alRight
+    Alignment = taCenter
+    AutoSize = False
+    Caption = 'M'
+    Layout = tlCenter
+    ShowHint = True
+  end
+end
