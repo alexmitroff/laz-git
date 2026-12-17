@@ -62,6 +62,19 @@ object LazGitProjectFrame: TLazGitProjectFrame
         WordWrap = False
         OnResize = FitHeading
       end
+      object BranchMenuButton: TSpeedButton
+        Left = 300
+        Width = 24
+        Align = alRight
+        BorderSpacing.Left = 6
+        Caption = '…'
+        Cursor = crHandPoint
+        Flat = True
+        Hint = 'More actions'
+        ShowHint = True
+        Transparent = True
+        OnClick = BranchMenuButtonClick
+      end
     end
     object MessageLabel: TLabel
       Top = 64
@@ -130,6 +143,16 @@ object LazGitProjectFrame: TLazGitProjectFrame
         Caption = 'Changed Files'
         Font.Style = [fsBold]
         ParentFont = False
+      end
+    end
+  end
+  object BranchMenu: TPopupMenu
+    Alignment = paRight
+    object BranchMenuCommitMenu: TMenuItem
+      Caption = 'Commit'
+      object BranchMenuCommitMenuUndoLastCommit: TMenuItem
+        Caption = 'Undo Last Commit'
+        Enabled = False
       end
     end
   end

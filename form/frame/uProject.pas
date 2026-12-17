@@ -5,7 +5,7 @@ unit uProject;
 interface
 
 uses
-  Classes, Forms, ExtCtrls, StdCtrls, uMessage, uProjects, uStatus;
+  Classes, Forms, ExtCtrls, StdCtrls, Buttons, Menus, uMessage, uProjects, uStatus;
 
 type
   TLazGitProjectFrame = class(TFrame)
@@ -16,6 +16,10 @@ type
     BranchHeading: TPanel;
     BranchIcon: TLabel;
     BranchLabel: TLabel;
+    BranchMenuButton: TSpeedButton;
+    BranchMenu: TPopupMenu;
+    BranchMenuCommitMenu: TMenuItem;
+    BranchMenuCommitMenuUndoLastCommit: TMenuItem;
     MessageLabel: TLabel;
     MessageBox: TLazGitMessage;
     CommitButton: TButton;
@@ -23,6 +27,7 @@ type
     StagedHeading: TLabel;
     ChangedFiles: TPanel;
     ChangedHeading: TLabel;
+    procedure BranchMenuButtonClick(Sender: TObject);
     procedure CommitButtonClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
     procedure MessageChanged(Sender: TObject);
@@ -110,6 +115,7 @@ begin
   ProjectIcon.Font.Color := ProjectLabel.Font.Color;
   BranchIcon.Font.Color := BranchLabel.Font.Color;
   MessageLabel.Font.Color := GitSettings.Theme.WindowTextColor;
+  BranchMenuButton.Font.Color := MessageLabel.Font.Color;
   StagedHeading.Font.Color := MessageLabel.Font.Color;
   ChangedHeading.Font.Color := MessageLabel.Font.Color;
   UpdateList(StagedFiles);
@@ -215,6 +221,14 @@ procedure TLazGitProjectFrame.Notification(AComponent: TComponent; Operation: TO
 begin
   if (Operation = opRemove) and (AComponent = FProject) then FProject := nil;
   inherited Notification(AComponent, Operation);
+end;
+
+procedure TLazGitProjectFrame.BranchMenuButtonClick(Sender: TObject);
+var
+  Anchor: TPoint;
+begin
+  Anchor := BranchMenuButton.ClientToScreen(Point(BranchMenuButton.Width, BranchMenuButton.Height));
+  BranchMenu.PopUp(Anchor.X, Anchor.Y);
 end;
 
 procedure TLazGitProjectFrame.CommitButtonClick(Sender: TObject);
