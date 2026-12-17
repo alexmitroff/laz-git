@@ -11,10 +11,7 @@ implementation
 uses
   Classes, Forms, Controls, Graphics, IDEWindowIntf, IDEImagesIntf, MenuIntf,
   IDEOptionsIntf, IDEOptEditorIntf, uEditor, uProjects, uMessage, uForm,
-  uSettings, uColors;
-
-// Regenerate with: lazres images/lazgiticons.res images/lazgit*.png
-{$R images/lazgiticons.res}
+  uSettings, uColors, uIcons;
 
 const
   GitWindowName = 'LazGitWindow';
@@ -48,6 +45,7 @@ procedure Register;
 var
   OptionsGroup: Integer;
 begin
+  RegisterGitIcons;
   GitSettings.Load;
   OptionsGroup := RegisterIDEOptionsGroup(GroupDebugger + 1, TLazGitSettings)^.Index;
   RegisterIDEOptionsEditor(OptionsGroup, TLazGitColorsFrame, 1);

@@ -5,6 +5,11 @@ unit uLinux;
 interface
 
 type
+  TLinuxGitFont = class
+  public
+    class function RegisterFont(Data: Pointer; Size: SizeInt): Boolean; static;
+  end;
+
   TLinuxGitFiles = class
   public
     class function CreateTempFile(out FileName: string): THandle; static;
@@ -34,7 +39,63 @@ type
 implementation
 
 uses
-  SysUtils, BaseUnix, Linux;
+  SysUtils, BaseUnix, Linux, Dynlibs;
+
+function MemFdCreate(Name: PChar; Flags: cuint): cint; cdecl; external 'c' name 'memfd_create';
+
+var
+  FontFD: cint = -1;
+
+procedure RefreshFontMap;
+var
+  Pango: TLibHandle;
+  DefaultMap: function: Pointer; cdecl;
+  ConfigChanged: procedure(Map: Pointer); cdecl;
+begin
+  // GTK can cache the font map before Lazarus registers design-time packages.
+  Pango := LoadLibrary('libpangocairo-1.0.so.0');
+  if Pango = NilHandle then Exit;
+  try
+    Pointer(DefaultMap) := GetProcedureAddress(Pango, 'pango_cairo_font_map_get_default');
+    Pointer(ConfigChanged) := GetProcedureAddress(Pango, 'pango_fc_font_map_config_changed');
+    if Assigned(DefaultMap) and Assigned(ConfigChanged) then
+      ConfigChanged(DefaultMap());
+  finally
+    UnloadLibrary(Pango);
+  end;
+end;
+
+class function TLinuxGitFont.RegisterFont(Data: Pointer; Size: SizeInt): Boolean;
+const
+  MFD_CLOEXEC = 1;
+var
+  FontConfig: TLibHandle;
+  AddFont: function(Config: Pointer; FileName: PChar): cint; cdecl;
+  FD: cint;
+begin
+  if FontFD >= 0 then Exit(True);
+  Result := False;
+  FontConfig := LoadLibrary('libfontconfig.so.1');
+  if FontConfig = NilHandle then Exit;
+  try
+    Pointer(AddFont) := GetProcedureAddress(FontConfig, 'FcConfigAppFontAddFile');
+    if not Assigned(AddFont) then Exit;
+    FD := MemFdCreate('LazGitIcons', MFD_CLOEXEC);
+    if FD < 0 then Exit;
+    // Fontconfig reopens the file on demand. Keep it in memory until IDE exit.
+    if (fpWrite(FD, Data^, Size) = Size) and
+      (AddFont(nil, PChar('/proc/self/fd/' + IntToStr(FD))) <> 0) then
+    begin
+      FontFD := FD;
+      RefreshFontMap;
+      Result := True;
+    end
+    else
+      fpClose(FD);
+  finally
+    UnloadLibrary(FontConfig);
+  end;
+end;
 
 function MakeTempFile(Template: PChar): cint; cdecl; external 'c' name 'mkstemp';
 
@@ -123,5 +184,8 @@ begin
   Event := Default(TEventBuffer);
   Result := FActive and (fpRead(FWatchFD, Event, SizeOf(Event)) > 0);
 end;
+
+finalization
+  if FontFD >= 0 then fpClose(FontFD);
 
 end.

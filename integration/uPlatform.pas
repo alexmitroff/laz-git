@@ -11,6 +11,7 @@ uses
 type
   TGitProcessPlatform = TLinuxGitProcess;
   TGitFilePlatform = TLinuxGitFiles;
+  TGitFontPlatform = TLinuxGitFont;
   TGitWatcher = TLinuxGitWatcher;
 {$ELSEIF DEFINED(DARWIN)}
 uses
@@ -19,6 +20,7 @@ uses
 type
   TGitProcessPlatform = TDarwinGitProcess;
   TGitFilePlatform = TDarwinGitFiles;
+  TGitFontPlatform = TDarwinGitFont;
   TGitWatcher = TDarwinGitWatcher;
 {$ELSEIF DEFINED(WINDOWS)}
 uses
@@ -27,6 +29,7 @@ uses
 type
   TGitProcessPlatform = TWindowsGitProcess;
   TGitFilePlatform = TWindowsGitFiles;
+  TGitFontPlatform = TWindowsGitFont;
   TGitWatcher = TWindowsGitWatcher;
 {$ELSE}
   {$FATAL LazGit platform support is not implemented for this target}

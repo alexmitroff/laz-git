@@ -17,6 +17,10 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="form/uIcons.pas"/>
+        <UnitName Value="uIcons"/>
+      </Item>
+      <Item>
         <Filename Value="options/uColorRow.pas"/>
         <UnitName Value="uColorRow"/>
       </Item>
