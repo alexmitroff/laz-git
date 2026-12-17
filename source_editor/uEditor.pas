@@ -242,6 +242,8 @@ begin
   Current := FWorker.Revision = Snapshot.Revision;
   if Current and Completed and Assigned(FEditor) then
   begin
+    Assert(Length(FWorker.Page) = Snapshot.LastLine - Snapshot.FirstLine + 1,
+      'Blame page does not match the requested line range');
     FCache.Page := FWorker.Page;
     FOverlay.Show(TCustomSynEdit(FEditor.EditorControl), FCaretLine, Annotation);
   end;

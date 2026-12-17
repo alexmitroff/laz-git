@@ -35,6 +35,7 @@ uses
 
 function TGitWorker.FailureMessage: string;
 begin
+  Assert(Finished, 'Worker failure read before completion');
   Result := '';
   if not Assigned(FatalException) then Exit;
   if FatalException is Exception then Result := Exception(FatalException).Message;
@@ -76,6 +77,7 @@ begin
       if Count < 0 then Exit;
       if Count > 0 then
       begin
+        Assert(Count <= Length(Input) - Sent, 'Pipe write exceeded remaining input');
         Inc(Sent, Count);
         Progress := True;
       end;

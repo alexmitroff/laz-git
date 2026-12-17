@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-fpc -Cr -Co -Ci -vwnh -Sew -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/worker.pas
+fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/worker.pas
 cd "$tmp"
 
 # One extra byte on stderr must stop the command before it finishes.

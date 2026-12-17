@@ -191,6 +191,10 @@ var
   Code: Char;
 begin
   // Keep the heading at index zero and reuse rows between refreshes.
+  Assert((Panel.ControlCount > 0) and
+    ((Staged and (Panel.Controls[0] = StagedHeading)) or
+     (not Staged and (Panel.Controls[0] = ChangedHeading))),
+    'File list does not match its heading');
   Index := 1;
   Panel.DisableAutoSizing;
   try

@@ -105,6 +105,8 @@ end;
 
 function TIndexWorker.GetError: string;
 begin
+  Assert(Finished, 'Index outcome read before completion');
+  Assert(not FIndexUpdated or (FError = ''), 'Successful index write retained a write error');
   // A failed refresh must not invite a second attempt at a successful write.
   if FError <> '' then Exit(FError);
   Result := FailureMessage;

@@ -162,6 +162,8 @@ begin
     if not FWorker.Finished then Exit;
     Root := '';
     if AcceptWorkerResult(FWorker) then Root := FWorker.FRoot;
+    Assert((FPending.Count > 0) and (FPending[0] = FWorker.FDirectory),
+      'Repository lookup no longer matches the discovery queue');
     FreeAndNil(FWorker);
     if Root <> '' then FKnown.Add(FPending[0]);
     FPending.Delete(0);

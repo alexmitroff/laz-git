@@ -220,6 +220,8 @@ begin
   if Assigned(FWorker) then
   begin
     if not FWorker.Finished then Exit;
+    Assert(Assigned(FWatcher) and (FWorker.FWatcher = FWatcher),
+      'Branch lookup lost its watcher');
     if not AcceptWorkerResult(FWorker) or (FWorker.FDirectory <> FDirectory) then
     begin
       // Preserve the last valid caption and avoid a tight retry loop on errors.
