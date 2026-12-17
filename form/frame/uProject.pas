@@ -14,6 +14,8 @@ type
     BranchLabel: TLabel;
     MessageLabel: TLabel;
     MessageBox: TLazGitMessage;
+    CommitButton: TButton;
+    procedure CommitButtonClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
     procedure MessageChanged(Sender: TObject);
   private
@@ -55,6 +57,11 @@ procedure TLazGitProjectFrame.Notification(AComponent: TComponent; Operation: TO
 begin
   if (Operation = opRemove) and (AComponent = FProject) then FProject := nil;
   inherited Notification(AComponent, Operation);
+end;
+
+procedure TLazGitProjectFrame.CommitButtonClick(Sender: TObject);
+begin
+  MessageBox.Clear;
 end;
 
 procedure TLazGitProjectFrame.MessageChanged(Sender: TObject);

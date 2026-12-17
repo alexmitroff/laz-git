@@ -1,9 +1,9 @@
 object LazGitProjectFrame: TLazGitProjectFrame
   Width = 350
-  Height = 140
+  Height = 180
   object ProjectPanel: TPanel
     Width = 350
-    Height = 140
+    Height = 180
     Align = alTop
     AutoSize = True
     BevelOuter = bvNone
@@ -54,6 +54,17 @@ object LazGitProjectFrame: TLazGitProjectFrame
       WantTabs = False
       WordWrap = True
       OnChange = MessageChanged
+    end
+    object CommitButton: TButton
+      Top = 136
+      Align = alTop
+      AutoSize = True
+      BorderSpacing.Left = 16
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
+      Caption = 'Commit'
+      TabOrder = 1
+      OnClick = CommitButtonClick
     end
   end
 end
