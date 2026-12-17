@@ -62,6 +62,7 @@ begin
   FChanges.Color := ScrollBox.Color;
   FGraph.Color := ScrollBox.Color;
   FChanges.Heading.Font.Color := GitSettings.Theme.WindowTextColor;
+  FChanges.RefreshButton.Font.Color := FChanges.Heading.Font.Color;
   FGraph.Heading.Font.Color := FChanges.Heading.Font.Color;
 end;
 

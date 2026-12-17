@@ -2,11 +2,33 @@ object LazGitChangesFrame: TLazGitChangesFrame
   Width = 360
   Height = 40
   AutoSize = True
-  object Heading: TLabel
+  object HeaderPanel: TPanel
     Align = alTop
+    AutoSize = True
+    BevelOuter = bvNone
     BorderSpacing.Around = 8
-    Caption = 'Changes'
-    Font.Style = [fsBold]
-    ParentFont = False
+    Caption = ''
+    ParentBackground = False
+    ParentColor = True
+    object Heading: TLabel
+      Align = alClient
+      Caption = 'Changes'
+      Font.Style = [fsBold]
+      Layout = tlCenter
+      ParentFont = False
+    end
+    object RefreshButton: TSpeedButton
+      Left = 320
+      Width = 24
+      Height = 24
+      Align = alRight
+      Caption = '↻'
+      Cursor = crHandPoint
+      Flat = True
+      Hint = 'Discover repositories and refresh changes'
+      ShowHint = True
+      Transparent = True
+      OnClick = RefreshButtonClick
+    end
   end
 end

@@ -33,18 +33,20 @@ type
     procedure MessageChanged(Sender: TObject);
   private
     FProject: TLazGitProject;
-    FStatusTimer: TTimer;
+    FCompletionTimer: TTimer;
+    FRefreshPending: Boolean;
     FStatusWorker: TStatusWorker;
     FIndexWorker: TIndexWorker;
     procedure StageButtonClick(Sender: TObject);
     procedure ApplyTheme(Sender: TObject; Restore: Boolean);
-    procedure RefreshStatus(Sender: TObject);
+    procedure CheckStatus(Sender: TObject);
     procedure UpdateFiles(Panel: TPanel; const Files: TFileStatuses; Staged: Boolean);
     procedure UpdateBranch(Sender: TObject);
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     procedure BindProject(Project: TLazGitProject);
+    procedure RefreshFiles;
     destructor Destroy; override;
   end;
 
@@ -79,14 +81,16 @@ begin
   ApplyTheme(nil, False);
   GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   AutoSize := True;
-  FStatusTimer := TTimer.Create(Self);
-  FStatusTimer.Interval := 50;
-  FStatusTimer.OnTimer := @RefreshStatus;
+  FCompletionTimer := TTimer.Create(Self);
+  FCompletionTimer.Enabled := False;
+  FCompletionTimer.Interval := 50;
+  FCompletionTimer.OnTimer := @CheckStatus;
+  RefreshFiles;
 end;
 
 destructor TLazGitProjectFrame.Destroy;
 begin
-  FreeAndNil(FStatusTimer);
+  FreeAndNil(FCompletionTimer);
   if Assigned(GitSettings) then GitSettings.RemoveHandlerAfterWrite(@ApplyTheme);
   if Assigned(FProject) then FProject.Branch.OnCaptionChanged := nil;
   if Assigned(FStatusWorker) then FStatusWorker.Terminate;
@@ -135,10 +139,21 @@ begin
   StagedFiles.Enabled := False;
   ChangedFiles.Enabled := False;
   FIndexWorker.Start;
-  FStatusTimer.Interval := 50;
+  FCompletionTimer.Enabled := True;
 end;
 
-procedure TLazGitProjectFrame.RefreshStatus(Sender: TObject);
+procedure TLazGitProjectFrame.RefreshFiles;
+begin
+  if not Assigned(FProject) then Exit;
+  // Coalesce clicks during a lookup or index write into one follow-up read.
+  FRefreshPending := Assigned(FStatusWorker) or Assigned(FIndexWorker);
+  if FRefreshPending then Exit;
+  FStatusWorker := TStatusWorker.Create(FProject.Root);
+  FStatusWorker.Start;
+  FCompletionTimer.Enabled := True;
+end;
+
+procedure TLazGitProjectFrame.CheckStatus(Sender: TObject);
 var
   Error: string;
   Completed: Boolean;
@@ -146,7 +161,7 @@ begin
   Error := '';
   if Assigned(FIndexWorker) then
   begin
-    // Discard any poll started before the index changed.
+    // Discard any read started before the index changed.
     if Assigned(FStatusWorker) and not FStatusWorker.Finished then Exit;
     FreeAndNil(FStatusWorker);
     if not FIndexWorker.Finished then Exit;
@@ -155,33 +170,22 @@ begin
     StagedFiles.Enabled := True;
     ChangedFiles.Enabled := True;
   end;
-  if Assigned(FStatusWorker) then
-  begin
-    if not FStatusWorker.Finished then Exit;
-    try
-      Completed := AcceptWorkerResult(FStatusWorker);
-      if FStatusWorker is TIndexWorker then
-        Error := TIndexWorker(FStatusWorker).Error;
-      if Completed and FStatusWorker.Success then
-      begin
-        UpdateFiles(StagedFiles, FStatusWorker.Files, True);
-        UpdateFiles(ChangedFiles, FStatusWorker.Files, False);
-      end;
-    finally
-      FreeAndNil(FStatusWorker);
-      FStatusTimer.Interval := 2000;
+  if not FStatusWorker.Finished then Exit;
+  FCompletionTimer.Enabled := False;
+  try
+    Completed := AcceptWorkerResult(FStatusWorker);
+    if FStatusWorker is TIndexWorker then
+      Error := TIndexWorker(FStatusWorker).Error;
+    if Completed and FStatusWorker.Success then
+    begin
+      UpdateFiles(StagedFiles, FStatusWorker.Files, True);
+      UpdateFiles(ChangedFiles, FStatusWorker.Files, False);
     end;
-    if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
-    Exit;
+  finally
+    FreeAndNil(FStatusWorker);
   end;
-  if not Assigned(FProject) or not IsVisible then
-  begin
-    FStatusTimer.Interval := 500;
-    Exit;
-  end;
-  FStatusWorker := TStatusWorker.Create(FProject.Root);
-  FStatusWorker.Start;
-  FStatusTimer.Interval := 50;
+  if FRefreshPending then RefreshFiles;
+  if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
 end;
 
 procedure TLazGitProjectFrame.UpdateFiles(Panel: TPanel;

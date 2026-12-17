@@ -5,11 +5,14 @@ unit uChanges;
 interface
 
 uses
-  Classes, Forms, StdCtrls, uProjects;
+  Classes, Forms, StdCtrls, ExtCtrls, Buttons, uProjects;
 
 type
   TLazGitChangesFrame = class(TFrame)
+    HeaderPanel: TPanel;
     Heading: TLabel;
+    RefreshButton: TSpeedButton;
+    procedure RefreshButtonClick(Sender: TObject);
   private
     FProjects: TLazGitProjects;
     procedure AddProject(Sender: TObject);
@@ -23,7 +26,7 @@ type
 implementation
 
 uses
-  Controls, Math, uProject;
+  Controls, Math, uProject, uIcons;
 
 {$R *.lfm}
 
@@ -31,10 +34,28 @@ procedure TLazGitChangesFrame.BindProjects(Projects: TLazGitProjects);
 var
   I: Integer;
 begin
+  if IconsAvailable then
+  begin
+    RefreshButton.Font.Name := IconFont;
+    RefreshButton.Font.Height := -Scale96ToFont(16);
+    RefreshButton.Caption := IconRefresh;
+  end;
   FProjects := Projects;
   FProjects.FreeNotification(Self);
   FProjects.OnProjectAdded := @AddProject;
   for I := 0 to Projects.Count - 1 do AddProject(Projects[I]);
+  FProjects.ScanEditors;
+end;
+
+procedure TLazGitChangesFrame.RefreshButtonClick(Sender: TObject);
+var
+  I: Integer;
+begin
+  if not Assigned(FProjects) then Exit;
+  FProjects.ScanEditors;
+  for I := 0 to ControlCount - 1 do
+    if Controls[I] is TLazGitProjectFrame then
+      TLazGitProjectFrame(Controls[I]).RefreshFiles;
 end;
 
 procedure TLazGitChangesFrame.AddProject(Sender: TObject);

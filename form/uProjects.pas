@@ -28,20 +28,18 @@ type
 
   TLazGitProjects = class(TComponent)
   private
-    FRoots, FPending, FKnown: TStringList;
-    FTimer, FDiscoveryTimer: TTimer;
+    FRoots, FPending: TStringList;
+    FTimer: TTimer;
     FWorker: TRootWorker;
-    FLastDirectory: string;
     FOnProjectAdded: TNotifyEvent;
-    procedure ScanEditors(Sender: TObject);
     procedure EditorOpened(Sender: TObject);
-    procedure EditorStatus(Sender: TObject);
     procedure CheckResult(Sender: TObject);
     function GetProject(Index: Integer): TLazGitProject;
     function GetCount: Integer;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure ScanEditors;
     property Count: Integer read GetCount;
     property Projects[Index: Integer]: TLazGitProject read GetProject; default;
     property OnProjectAdded: TNotifyEvent read FOnProjectAdded write FOnProjectAdded;
@@ -78,50 +76,43 @@ begin
   FRoots.CaseSensitive := True;
   FPending := TStringList.Create;
   FPending.CaseSensitive := True;
-  FKnown := TStringList.Create;
-  FKnown.CaseSensitive := True;
-  FKnown.Sorted := True;
   FTimer := TTimer.Create(Self);
   FTimer.Enabled := False;
   FTimer.Interval := 25;
   FTimer.OnTimer := @CheckResult;
-  with SourceEditorManagerIntf do
-  begin
-    RegisterChangeEvent(semEditorCreate, @EditorOpened);
-    RegisterChangeEvent(semEditorActivate, @EditorOpened);
-    RegisterChangeEvent(semEditorStatus, @EditorStatus);
-  end;
-  ScanEditors(nil);
-  // External git init does not trigger an editor change event.
-  FDiscoveryTimer := TTimer.Create(Self);
-  FDiscoveryTimer.Interval := 2000;
-  FDiscoveryTimer.OnTimer := @ScanEditors;
+  SourceEditorManagerIntf.RegisterChangeEvent(semEditorCreate, @EditorOpened);
 end;
 
 destructor TLazGitProjects.Destroy;
 begin
-  FreeAndNil(FDiscoveryTimer);
-  FreeAndNil(FTimer);
   if Assigned(SourceEditorManagerIntf) then
-  begin
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorCreate, @EditorOpened);
-    SourceEditorManagerIntf.UnregisterChangeEvent(semEditorActivate, @EditorOpened);
-    SourceEditorManagerIntf.UnregisterChangeEvent(semEditorStatus, @EditorStatus);
-  end;
+  FreeAndNil(FTimer);
   FWorker.Free;
-  FKnown.Free;
   FPending.Free;
   FRoots.Free;
   inherited Destroy;
 end;
 
-procedure TLazGitProjects.ScanEditors(Sender: TObject);
+procedure TLazGitProjects.EditorOpened(Sender: TObject);
+var
+  Directory: string;
+begin
+  if not (Sender is TSourceEditorInterface) then Exit;
+  Directory := ExtractFileDir(TSourceEditorInterface(Sender).FileName);
+  if (Directory = '') or (FPending.IndexOf(Directory) >= 0) then Exit;
+  FPending.Add(Directory);
+  FTimer.Enabled := True;
+end;
+
+procedure TLazGitProjects.ScanEditors;
 var
   I: Integer;
 begin
   if not Assigned(SourceEditorManagerIntf) then Exit;
-  with SourceEditorManagerIntf do
-    for I := 0 to SourceEditorCount - 1 do EditorOpened(SourceEditors[I]);
+  // A new git init can change the root even for a previously resolved folder.
+  for I := 0 to SourceEditorManagerIntf.SourceEditorCount - 1 do
+    EditorOpened(SourceEditorManagerIntf.SourceEditors[I]);
 end;
 
 function TLazGitProjects.GetCount: Integer;
@@ -132,24 +123,6 @@ end;
 function TLazGitProjects.GetProject(Index: Integer): TLazGitProject;
 begin
   Result := TLazGitProject(FRoots.Objects[Index]);
-end;
-
-procedure TLazGitProjects.EditorStatus(Sender: TObject);
-begin
-  // Save As can move an existing editor into another working tree.
-  if (Sender is TSourceEditorInterface) and
-    (ExtractFileDir(TSourceEditorInterface(Sender).FileName) <> FLastDirectory) then
-    EditorOpened(Sender);
-end;
-
-procedure TLazGitProjects.EditorOpened(Sender: TObject);
-begin
-  if not (Sender is TSourceEditorInterface) then Exit;
-  FLastDirectory := ExtractFileDir(TSourceEditorInterface(Sender).FileName);
-  if (FLastDirectory = '') or (FKnown.IndexOf(FLastDirectory) >= 0) or
-    (FPending.IndexOf(FLastDirectory) >= 0) then Exit;
-  FPending.Add(FLastDirectory);
-  FTimer.Enabled := True;
 end;
 
 procedure TLazGitProjects.CheckResult(Sender: TObject);
@@ -166,7 +139,6 @@ begin
     Assert((FPending.Count > 0) and (FPending[0] = FWorker.FDirectory),
       'Repository lookup no longer matches the discovery queue');
     FreeAndNil(FWorker);
-    if Root <> '' then FKnown.Add(FPending[0]);
     FPending.Delete(0);
     if (Root <> '') and (FRoots.IndexOf(Root) < 0) then
     begin
