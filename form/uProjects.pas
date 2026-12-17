@@ -29,10 +29,11 @@ type
   TLazGitProjects = class(TComponent)
   private
     FRoots, FPending, FKnown: TStringList;
-    FTimer: TTimer;
+    FTimer, FDiscoveryTimer: TTimer;
     FWorker: TRootWorker;
     FLastDirectory: string;
     FOnProjectAdded: TNotifyEvent;
+    procedure ScanEditors(Sender: TObject);
     procedure EditorOpened(Sender: TObject);
     procedure EditorStatus(Sender: TObject);
     procedure CheckResult(Sender: TObject);
@@ -71,8 +72,6 @@ begin
 end;
 
 constructor TLazGitProjects.Create(AOwner: TComponent);
-var
-  I: Integer;
 begin
   inherited Create(AOwner);
   FRoots := TStringList.Create;
@@ -91,12 +90,17 @@ begin
     RegisterChangeEvent(semEditorCreate, @EditorOpened);
     RegisterChangeEvent(semEditorActivate, @EditorOpened);
     RegisterChangeEvent(semEditorStatus, @EditorStatus);
-    for I := 0 to SourceEditorCount - 1 do EditorOpened(SourceEditors[I]);
   end;
+  ScanEditors(nil);
+  // External git init does not trigger an editor change event.
+  FDiscoveryTimer := TTimer.Create(Self);
+  FDiscoveryTimer.Interval := 2000;
+  FDiscoveryTimer.OnTimer := @ScanEditors;
 end;
 
 destructor TLazGitProjects.Destroy;
 begin
+  FreeAndNil(FDiscoveryTimer);
   if Assigned(SourceEditorManagerIntf) then
   begin
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorCreate, @EditorOpened);
@@ -108,6 +112,15 @@ begin
   FPending.Free;
   FRoots.Free;
   inherited Destroy;
+end;
+
+procedure TLazGitProjects.ScanEditors(Sender: TObject);
+var
+  I: Integer;
+begin
+  if not Assigned(SourceEditorManagerIntf) then Exit;
+  with SourceEditorManagerIntf do
+    for I := 0 to SourceEditorCount - 1 do EditorOpened(SourceEditors[I]);
 end;
 
 function TLazGitProjects.GetCount: Integer;
