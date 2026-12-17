@@ -5,12 +5,13 @@ unit uWorker;
 interface
 
 uses
-  Classes;
+  Classes, Process;
 
 type
   TGitWorker = class(TThread)
   private
     FExecutable: string;
+    function ExchangeData(Git: TProcess; const Input: string; out Output: string): Boolean;
   protected
     property Executable: string read FExecutable;
     procedure Execute; override;
@@ -22,7 +23,7 @@ type
 implementation
 
 uses
-  SysUtils, Process, uPlatform;
+  SysUtils, uPlatform;
 
 procedure TGitWorker.Execute;
 begin
@@ -31,16 +32,60 @@ begin
   Lookup;
 end;
 
-function TGitWorker.RunGit(const Dir: string; const Args: array of string;
-  const Input: string; out Output: string; ExpectedExitCode: Integer): Boolean;
+function TGitWorker.ExchangeData(Git: TProcess; const Input: string;
+  out Output: string): Boolean;
 type
   TChunk = array[0..8191] of Byte;
 var
-  Git: TProcess;
   Chunk: TChunk;
   Count, Sent: SizeInt;
   StartTime: QWord;
   Progress: Boolean;
+begin
+  Result := False;
+  Output := '';
+  // Feed stdin and drain output together, even for buffers larger than a pipe.
+  TGitProcessPlatform.PrepareInput(Git.Input.Handle);
+  Sent := 0;
+  Chunk := Default(TChunk);
+  StartTime := GetTickCount64;
+  repeat
+    if Terminated then Exit;
+    if GetTickCount64 - StartTime > 15000 then
+      raise EProcess.Create('Git lookup timed out');
+    Progress := False;
+    if Sent < Length(Input) then
+    begin
+      Count := TGitProcessPlatform.WriteInput(Git.Input.Handle, Input[Sent + 1], Length(Input) - Sent);
+      if Count < 0 then Exit;
+      if Count > 0 then
+      begin
+        Inc(Sent, Count);
+        Progress := True;
+      end;
+    end;
+    if (Sent = Length(Input)) and Assigned(Git.Input) then Git.CloseInput;
+    if Git.Output.NumBytesAvailable > 0 then
+    begin
+      Count := Git.Output.Read(Chunk, SizeOf(Chunk));
+      if Count <= 0 then Exit;
+      SetLength(Output, Length(Output) + Count);
+      Move(Chunk, Output[Length(Output) - Count + 1], Count);
+      Progress := True;
+    end;
+    if not Progress then
+    begin
+      if not Git.Running and (Git.Output.NumBytesAvailable = 0) then Break;
+      Sleep(5);
+    end;
+  until False;
+  Result := True;
+end;
+
+function TGitWorker.RunGit(const Dir: string; const Args: array of string;
+  const Input: string; out Output: string; ExpectedExitCode: Integer): Boolean;
+var
+  Git: TProcess;
 begin
   Result := False;
   Output := '';
@@ -53,42 +98,8 @@ begin
     Git.Parameters.AddStrings(Args);
     Git.Execute;
     try
-      // Feed stdin and drain output together, even for buffers larger than a pipe.
-      TGitProcessPlatform.PrepareInput(Git.Input.Handle);
-      Sent := 0;
-      Chunk := Default(TChunk);
-      StartTime := GetTickCount64;
-      repeat
-        if Terminated then Exit;
-        if GetTickCount64 - StartTime > 15000 then
-          raise EProcess.Create('Git lookup timed out');
-        Progress := False;
-        if Sent < Length(Input) then
-        begin
-          Count := TGitProcessPlatform.WriteInput(Git.Input.Handle, Input[Sent + 1], Length(Input) - Sent);
-          if Count < 0 then Exit;
-          if Count > 0 then
-          begin
-            Inc(Sent, Count);
-            Progress := True;
-          end;
-        end;
-        if (Sent = Length(Input)) and Assigned(Git.Input) then Git.CloseInput;
-        if Git.Output.NumBytesAvailable > 0 then
-        begin
-          Count := Git.Output.Read(Chunk, SizeOf(Chunk));
-          if Count <= 0 then Exit;
-          SetLength(Output, Length(Output) + Count);
-          Move(Chunk, Output[Length(Output) - Count + 1], Count);
-          Progress := True;
-        end;
-        if not Progress then
-        begin
-          if not Git.Running and (Git.Output.NumBytesAvailable = 0) then Break;
-          Sleep(5);
-        end;
-      until False;
-      Result := Git.ExitCode = ExpectedExitCode;
+      if ExchangeData(Git, Input, Output) then
+        Result := Git.ExitCode = ExpectedExitCode;
     finally
       if Git.Running then Git.Terminate(1);
     end;
