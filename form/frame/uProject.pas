@@ -144,6 +144,7 @@ begin
       begin
         Row := TLazGitFileRow.Create(Panel);
         Row.Name := '';
+        if Staged then Row.UseStagedLayout;
         Row.Align := alTop;
         Row.BorderSpacing.Top := Scale96ToFont(2);
         with Panel.Controls[Index - 1] do Row.Top := Top + Height + 1;

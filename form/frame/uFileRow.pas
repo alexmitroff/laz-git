@@ -17,6 +17,7 @@ type
   private
     FRole: TGitColorRole;
   public
+    procedure UseStagedLayout;
     procedure SetFile(const Path: string; Code: Char);
     procedure ApplyTheme;
   end;
@@ -27,6 +28,13 @@ uses
   SysUtils, uSettings;
 
 {$R *.lfm}
+
+procedure TLazGitFileRow.UseStagedLayout;
+begin
+  ReverseButton.Visible := False;
+  StageButton.Caption := 'U';
+  StageButton.Hint := 'Unstage file';
+end;
 
 procedure TLazGitFileRow.SetFile(const Path: string; Code: Char);
 begin
