@@ -26,13 +26,21 @@ type
 implementation
 
 uses
-  SysUtils, uSettings;
+  Graphics, SysUtils, uSettings;
 
 {$R *.lfm}
 
 procedure TLazGitFileRow.SetFile(const Item: TFileStatus; Staged: Boolean);
 var
   Code: Char;
+
+  procedure SetStatus(Role: TGitColorRole; Letter: Char; const HintText: string);
+  begin
+    FRole := Role;
+    StatusLabel.Caption := Letter;
+    StatusLabel.Hint := HintText;
+  end;
+
 begin
   FItem := Item;
   FileLabel.Caption := ExtractFileName(Item.Path);
@@ -51,25 +59,20 @@ begin
     Code := Item.WorkTreeCode;
   end;
   case Code of
-    '?': FRole := gcrUntracked;
-    'A', 'C': FRole := gcrAdded;
-    'D': FRole := gcrDeleted;
-    'R': FRole := gcrRenamed;
-    'U': FRole := gcrConflict;
+    '?': SetStatus(gcrUntracked, 'U', 'Untracked');
+    'A': SetStatus(gcrAdded, 'A', 'Added');
+    'C': SetStatus(gcrAdded, 'C', 'Copied');
+    'D': SetStatus(gcrDeleted, 'D', 'Deleted');
+    'R': SetStatus(gcrRenamed, 'R', 'Renamed');
+    'T': SetStatus(gcrModified, 'T', 'Type changed');
+    'U': SetStatus(gcrConflict, '!', 'Conflict');
   else
-    FRole := gcrModified;
+    SetStatus(gcrModified, 'M', 'Modified');
   end;
-  if FRole = gcrUntracked then StatusLabel.Caption := 'U'
-  else StatusLabel.Caption := 'M';
-  case FRole of
-    gcrUntracked: StatusLabel.Hint := 'Untracked';
-    gcrAdded: StatusLabel.Hint := 'Added';
-    gcrDeleted: StatusLabel.Hint := 'Deleted';
-    gcrRenamed: StatusLabel.Hint := 'Renamed';
-    gcrConflict: StatusLabel.Hint := 'Conflict';
-  else
-    StatusLabel.Hint := 'Modified';
-  end;
+  if (Code in ['R', 'C']) and (Item.OriginalPath <> '') then
+    FileLabel.Hint := Item.OriginalPath + ' → ' + Item.Path;
+  if Code = 'D' then FileLabel.Font.Style := FileLabel.Font.Style + [fsStrikeOut]
+  else FileLabel.Font.Style := FileLabel.Font.Style - [fsStrikeOut];
   ApplyTheme;
 end;
 
