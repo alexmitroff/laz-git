@@ -9,29 +9,59 @@ object LazGitProjectFrame: TLazGitProjectFrame
     BevelOuter = bvRaised
     ParentBackground = False
     Caption = ''
-    object ProjectLabel: TLabel
+    object ProjectHeading: TPanel
       Align = alTop
-      Caption = 'project name'
+      AutoSize = True
+      BevelOuter = bvNone
       BorderSpacing.Around = 8
-      Font.Style = [fsBold]
-      ParentFont = False
-      ShowAccelChar = False
-      ShowHint = True
-      OnResize = FitHeading
+      Caption = ''
+      ParentBackground = False
+      ParentColor = True
+      object ProjectIcon: TLabel
+        Align = alLeft
+        BorderSpacing.Right = 6
+        Caption = 'P'
+        Layout = tlCenter
+      end
+      object ProjectLabel: TLabel
+        Align = alClient
+        Caption = 'project name'
+        Font.Style = [fsBold]
+        Layout = tlCenter
+        ParentFont = False
+        ShowAccelChar = False
+        ShowHint = True
+        OnResize = FitHeading
+      end
     end
-    object BranchLabel: TLabel
+    object BranchHeading: TPanel
       Top = 32
-      Caption = 'branch name'
       Align = alTop
+      AutoSize = True
+      BevelOuter = bvNone
       BorderSpacing.Left = 16
       BorderSpacing.Top = 8
       BorderSpacing.Right = 8
-      Font.Style = [fsBold]
-      ParentFont = False
-      ShowAccelChar = False
-      ShowHint = True
-      WordWrap = False
-      OnResize = FitHeading
+      Caption = ''
+      ParentBackground = False
+      ParentColor = True
+      object BranchIcon: TLabel
+        Align = alLeft
+        BorderSpacing.Right = 6
+        Caption = 'B'
+        Layout = tlCenter
+      end
+      object BranchLabel: TLabel
+        Align = alClient
+        Caption = 'branch name'
+        Font.Style = [fsBold]
+        Layout = tlCenter
+        ParentFont = False
+        ShowAccelChar = False
+        ShowHint = True
+        WordWrap = False
+        OnResize = FitHeading
+      end
     end
     object MessageLabel: TLabel
       Top = 64

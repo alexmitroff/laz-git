@@ -10,7 +10,11 @@ uses
 type
   TLazGitProjectFrame = class(TFrame)
     ProjectPanel: TPanel;
+    ProjectHeading: TPanel;
+    ProjectIcon: TLabel;
     ProjectLabel: TLabel;
+    BranchHeading: TPanel;
+    BranchIcon: TLabel;
     BranchLabel: TLabel;
     MessageLabel: TLabel;
     MessageBox: TLazGitMessage;
@@ -42,12 +46,24 @@ type
 implementation
 
 uses
-  Controls, Dialogs, SysUtils, LazUTF8, uFileRow, uSettings, uTheme;
+  Controls, Dialogs, SysUtils, LazUTF8, uFileRow, uIcons, uSettings, uTheme;
 
 {$R *.lfm}
 
 procedure TLazGitProjectFrame.BindProject(Project: TLazGitProject);
+
+  procedure SetIcon(LabelControl: TLabel; const Icon: string);
+  begin
+    LabelControl.Visible := IconsAvailable;
+    if not LabelControl.Visible then Exit;
+    LabelControl.Font.Name := IconFont;
+    LabelControl.Font.Height := -Scale96ToFont(16);
+    LabelControl.Caption := Icon;
+  end;
+
 begin
+  SetIcon(ProjectIcon, IconProject);
+  SetIcon(BranchIcon, IconBranch);
   FProject := Project;
   FProject.FreeNotification(Self);
   ProjectLabel.Hint := Project.Root;
@@ -91,6 +107,8 @@ begin
   ProjectPanel.BevelColor := GitSettings.Theme.WindowColor(gcrProjectBorder);
   ProjectLabel.Font.Color := GitSettings.Theme.WindowColor(gcrProjectHeading);
   BranchLabel.Font.Color := GitSettings.Theme.WindowColor(gcrBranchName);
+  ProjectIcon.Font.Color := ProjectLabel.Font.Color;
+  BranchIcon.Font.Color := BranchLabel.Font.Color;
   MessageLabel.Font.Color := GitSettings.Theme.WindowTextColor;
   StagedHeading.Font.Color := MessageLabel.Font.Color;
   ChangedHeading.Font.Color := MessageLabel.Font.Color;
