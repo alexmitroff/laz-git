@@ -1,4 +1,4 @@
-unit LazGitPlatformDarwin;
+unit uDarwin;
 
 {$mode objfpc}{$H+}
 

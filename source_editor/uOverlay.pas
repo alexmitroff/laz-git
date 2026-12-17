@@ -1,4 +1,4 @@
-unit LazGitOverlay;
+unit uOverlay;
 
 {$mode objfpc}{$H+}
 

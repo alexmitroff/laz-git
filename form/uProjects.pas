@@ -1,11 +1,11 @@
-unit LazGitProject;
+unit uProjects;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, ExtCtrls, LazGitBranch, LazGitWorker;
+  Classes, ExtCtrls, uBranch, uWorker;
 
 type
   TLazGitProject = class(TComponent)

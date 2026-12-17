@@ -1,11 +1,11 @@
-unit LazGitBranch;
+unit uBranch;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, StdCtrls, ExtCtrls, ComCtrls, LazGitWorker, LazGitPlatform;
+  Classes, StdCtrls, ExtCtrls, ComCtrls, uWorker, uPlatform;
 
 const
   UnknownBranch = '¯\_(ツ)_/¯';

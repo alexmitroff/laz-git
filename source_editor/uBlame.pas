@@ -1,11 +1,11 @@
-unit LazGitBlame;
+unit uBlame;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, LazGitWorker;
+  Classes, uWorker;
 
 type
   TBlameSnapshot = record

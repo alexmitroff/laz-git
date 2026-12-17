@@ -1,4 +1,4 @@
-unit LazGitGraphFrame;
+unit uGraph;
 
 {$mode objfpc}{$H+}
 

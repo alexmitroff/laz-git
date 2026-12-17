@@ -1,4 +1,4 @@
-unit LazGitPlatformWindows;
+unit uWindows;
 
 {$mode objfpc}{$H+}
 

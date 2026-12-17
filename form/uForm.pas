@@ -1,11 +1,11 @@
-unit LazGitForm;
+unit uForm;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, Forms, LazGitProject, LazGitChangesFrame;
+  Classes, Forms, uProjects, uChanges;
 
 const
   GitIconName = 'lazgit';
@@ -25,7 +25,7 @@ type
 implementation
 
 uses
-  Controls, IDEImagesIntf, MenuIntf, LazGitGraphFrame;
+  Controls, IDEImagesIntf, MenuIntf, uGraph;
 
 {$R *.lfm}
 

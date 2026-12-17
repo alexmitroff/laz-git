@@ -1,11 +1,11 @@
-unit LazGitGutter;
+unit uGutter;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, Graphics, ExtCtrls, SynEdit, SynGutterBase, LazGitDiff;
+  Classes, Graphics, ExtCtrls, SynEdit, SynGutterBase, uDiff;
 
 type
   TLazGitGutter = class(TSynGutterPartBase)

@@ -1,4 +1,4 @@
-unit LazGitRegister;
+unit uRegister;
 
 {$mode objfpc}{$H+}
 
@@ -10,7 +10,7 @@ implementation
 
 uses
   Classes, Forms, Controls, Graphics, IDEWindowIntf, IDEImagesIntf, MenuIntf,
-  LazGitEditor, LazGitProject, LazGitMessage, LazGitForm;
+  uEditor, uProjects, uMessage, uForm;
 
 // Regenerate with: lazres images/lazgiticons.res images/lazgit*.png
 {$R images/lazgiticons.res}

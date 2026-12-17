@@ -1,4 +1,4 @@
-unit LazGitWorker;
+unit uWorker;
 
 {$mode objfpc}{$H+}
 
@@ -22,7 +22,7 @@ type
 implementation
 
 uses
-  SysUtils, Process, LazGitPlatform;
+  SysUtils, Process, uPlatform;
 
 procedure TGitWorker.Execute;
 begin

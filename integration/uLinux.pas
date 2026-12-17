@@ -1,4 +1,4 @@
-unit LazGitPlatformLinux;
+unit uLinux;
 
 {$mode objfpc}{$H+}
 

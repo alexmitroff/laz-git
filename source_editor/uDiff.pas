@@ -1,11 +1,11 @@
-unit LazGitDiff;
+unit uDiff;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  LazGitWorker;
+  uWorker;
 
 type
   // Lines are one-based. A deletion after line zero precedes the first line.
@@ -27,7 +27,7 @@ type
 implementation
 
 uses
-  Classes, SysUtils, StrUtils, LazGitPlatform;
+  Classes, SysUtils, StrUtils, uPlatform;
 
 constructor TDiffWorker.Create(const FileName, Buffer: string);
 begin

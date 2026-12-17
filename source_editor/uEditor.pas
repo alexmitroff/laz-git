@@ -1,4 +1,4 @@
-unit LazGitEditor;
+unit uEditor;
 
 {$mode objfpc}{$H+}
 {$modeswitch advancedrecords}
@@ -6,7 +6,7 @@ unit LazGitEditor;
 interface
 
 uses
-  Classes, ExtCtrls, SrcEditorIntf, LazGitBlame, LazGitOverlay, LazGitBranch;
+  Classes, ExtCtrls, SrcEditorIntf, uBlame, uOverlay, uBranch;
 
 type
   TPartialBlameCache = record
@@ -47,7 +47,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, SynEdit, ComCtrls, LazGitGutter;
+  SysUtils, Math, SynEdit, ComCtrls, uGutter;
 
 function TPartialBlameCache.Covers(First, Last: Integer): Boolean;
 begin

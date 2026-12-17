@@ -3,7 +3,7 @@ program Blame;
 {$mode objfpc}{$H+}
 
 uses
-  cthreads, SysUtils, LazGitBlame;
+  cthreads, SysUtils, uBlame;
 
 var
   Snapshot: TBlameSnapshot;

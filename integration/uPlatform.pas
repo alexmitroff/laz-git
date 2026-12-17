@@ -1,4 +1,4 @@
-unit LazGitPlatform;
+unit uPlatform;
 
 {$mode objfpc}{$H+}
 
@@ -6,7 +6,7 @@ interface
 
 {$IF DEFINED(LINUX)}
 uses
-  LazGitPlatformLinux;
+  uLinux;
 
 type
   TGitProcessPlatform = TLinuxGitProcess;
@@ -14,7 +14,7 @@ type
   TGitWatcher = TLinuxGitWatcher;
 {$ELSEIF DEFINED(DARWIN)}
 uses
-  LazGitPlatformDarwin;
+  uDarwin;
 
 type
   TGitProcessPlatform = TDarwinGitProcess;
@@ -22,7 +22,7 @@ type
   TGitWatcher = TDarwinGitWatcher;
 {$ELSEIF DEFINED(WINDOWS)}
 uses
-  LazGitPlatformWindows;
+  uWindows;
 
 type
   TGitProcessPlatform = TWindowsGitProcess;

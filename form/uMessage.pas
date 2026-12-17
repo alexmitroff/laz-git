@@ -1,4 +1,4 @@
-unit LazGitMessage;
+unit uMessage;
 
 {$mode objfpc}{$H+}
 

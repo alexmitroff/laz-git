@@ -1,11 +1,11 @@
-unit LazGitProjectFrame;
+unit uProject;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, Forms, ExtCtrls, StdCtrls, LazGitMessage, LazGitProject;
+  Classes, Forms, ExtCtrls, StdCtrls, uMessage, uProjects;
 
 type
   TLazGitProjectFrame = class(TFrame)

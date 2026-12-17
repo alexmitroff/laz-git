@@ -1,11 +1,11 @@
-unit LazGitChangesFrame;
+unit uChanges;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, Forms, StdCtrls, LazGitProject;
+  Classes, Forms, StdCtrls, uProjects;
 
 type
   TLazGitChangesFrame = class(TFrame)
@@ -23,7 +23,7 @@ type
 implementation
 
 uses
-  Controls, Math, LazGitProjectFrame;
+  Controls, Math, uProject;
 
 {$R *.lfm}
 

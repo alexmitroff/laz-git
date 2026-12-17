@@ -6,6 +6,7 @@
     <CompilerOptions>
       <Version Value="11"/>
       <SearchPaths>
+        <OtherUnitFiles Value="integration;source_editor;form;form/frame"/>
         <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/>
       </SearchPaths>
       <Other>
@@ -16,96 +17,96 @@
     <Version Minor="1"/>
     <Files>
       <Item>
-        <Filename Value="lazgitproject.pas"/>
-        <UnitName Value="LazGitProject"/>
+        <Filename Value="form/uProjects.pas"/>
+        <UnitName Value="uProjects"/>
       </Item>
       <Item>
-        <Filename Value="lazgitprojectframe.pas"/>
-        <UnitName Value="LazGitProjectFrame"/>
+        <Filename Value="form/frame/uProject.pas"/>
+        <UnitName Value="uProject"/>
       </Item>
       <Item>
-        <Filename Value="lazgitprojectframe.lfm"/>
+        <Filename Value="form/frame/uProject.lfm"/>
         <Type Value="LFM"/>
       </Item>
       <Item>
-        <Filename Value="lazgitchangesframe.pas"/>
-        <UnitName Value="LazGitChangesFrame"/>
+        <Filename Value="form/frame/uChanges.pas"/>
+        <UnitName Value="uChanges"/>
       </Item>
       <Item>
-        <Filename Value="lazgitchangesframe.lfm"/>
+        <Filename Value="form/frame/uChanges.lfm"/>
         <Type Value="LFM"/>
       </Item>
       <Item>
-        <Filename Value="lazgitgraphframe.pas"/>
-        <UnitName Value="LazGitGraphFrame"/>
+        <Filename Value="form/frame/uGraph.pas"/>
+        <UnitName Value="uGraph"/>
       </Item>
       <Item>
-        <Filename Value="lazgitgraphframe.lfm"/>
+        <Filename Value="form/frame/uGraph.lfm"/>
         <Type Value="LFM"/>
       </Item>
       <Item>
-        <Filename Value="lazgitmessage.pas"/>
-        <UnitName Value="LazGitMessage"/>
+        <Filename Value="form/uMessage.pas"/>
+        <UnitName Value="uMessage"/>
       </Item>
       <Item>
-        <Filename Value="lazgitform.pas"/>
-        <UnitName Value="LazGitForm"/>
+        <Filename Value="form/uForm.pas"/>
+        <UnitName Value="uForm"/>
       </Item>
       <Item>
-        <Filename Value="lazgitform.lfm"/>
+        <Filename Value="form/uForm.lfm"/>
         <Type Value="LFM"/>
       </Item>
       <Item>
-        <Filename Value="lazgitgutter.pas"/>
-        <UnitName Value="LazGitGutter"/>
+        <Filename Value="source_editor/uGutter.pas"/>
+        <UnitName Value="uGutter"/>
       </Item>
       <Item>
-        <Filename Value="lazgitdiff.pas"/>
-        <UnitName Value="LazGitDiff"/>
+        <Filename Value="source_editor/uDiff.pas"/>
+        <UnitName Value="uDiff"/>
       </Item>
       <Item>
-        <Filename Value="lazgitplatform.pas"/>
-        <UnitName Value="LazGitPlatform"/>
+        <Filename Value="integration/uPlatform.pas"/>
+        <UnitName Value="uPlatform"/>
       </Item>
       <Item>
-        <Filename Value="lazgitplatformlinux.pas"/>
+        <Filename Value="integration/uLinux.pas"/>
         <AddToUsesPkgSection Value="False"/>
-        <UnitName Value="LazGitPlatformLinux"/>
+        <UnitName Value="uLinux"/>
       </Item>
       <Item>
-        <Filename Value="lazgitplatformdarwin.pas"/>
+        <Filename Value="integration/uDarwin.pas"/>
         <AddToUsesPkgSection Value="False"/>
-        <UnitName Value="LazGitPlatformDarwin"/>
+        <UnitName Value="uDarwin"/>
       </Item>
       <Item>
-        <Filename Value="lazgitplatformwindows.pas"/>
+        <Filename Value="integration/uWindows.pas"/>
         <AddToUsesPkgSection Value="False"/>
-        <UnitName Value="LazGitPlatformWindows"/>
+        <UnitName Value="uWindows"/>
       </Item>
       <Item>
-        <Filename Value="lazgitworker.pas"/>
-        <UnitName Value="LazGitWorker"/>
+        <Filename Value="uWorker.pas"/>
+        <UnitName Value="uWorker"/>
       </Item>
       <Item>
-        <Filename Value="lazgitbranch.pas"/>
-        <UnitName Value="LazGitBranch"/>
+        <Filename Value="source_editor/uBranch.pas"/>
+        <UnitName Value="uBranch"/>
       </Item>
       <Item>
-        <Filename Value="lazgitoverlay.pas"/>
-        <UnitName Value="LazGitOverlay"/>
+        <Filename Value="source_editor/uOverlay.pas"/>
+        <UnitName Value="uOverlay"/>
       </Item>
       <Item>
-        <Filename Value="lazgiteditor.pas"/>
-        <UnitName Value="LazGitEditor"/>
+        <Filename Value="source_editor/uEditor.pas"/>
+        <UnitName Value="uEditor"/>
       </Item>
       <Item>
-        <Filename Value="lazgitblame.pas"/>
-        <UnitName Value="LazGitBlame"/>
+        <Filename Value="source_editor/uBlame.pas"/>
+        <UnitName Value="uBlame"/>
       </Item>
       <Item>
-        <Filename Value="lazgitregister.pas"/>
+        <Filename Value="uRegister.pas"/>
         <HasRegisterProc Value="True"/>
-        <UnitName Value="LazGitRegister"/>
+        <UnitName Value="uRegister"/>
       </Item>
     </Files>
     <RequiredPkgs>

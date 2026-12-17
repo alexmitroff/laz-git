@@ -3,7 +3,7 @@ program Gutter;
 {$mode objfpc}{$H+}
 
 uses
-  cthreads, SysUtils, LazGitDiff;
+  cthreads, SysUtils, uDiff;
 
 var
   Worker: TDiffWorker;
