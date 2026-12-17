@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 
 trap 'rm -rf "$tmp"' EXIT
 
-fpc -Cr -Co -Ci -vwnh -Sew -Fu. -Fuintegration -Fusource_editor -FU"$tmp" -FE"$tmp" tests/blame.pas
+fpc -Cr -Co -Ci -vwnh -Sew -Fucore -Fuintegration -Fusource_editor -FU"$tmp" -FE"$tmp" tests/blame.pas
 
 cd "$tmp"
 

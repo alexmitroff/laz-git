@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-fpc -Cr -Co -Ci -vwnh -Sew -Fu. -Fuintegration -Fusource_editor -FU"$tmp" -FE"$tmp" tests/gutter.pas
+fpc -Cr -Co -Ci -vwnh -Sew -Fucore -Fuintegration -Fusource_editor -FU"$tmp" -FE"$tmp" tests/gutter.pas
 cd "$tmp"
 export TMPDIR="$tmp"
 mkdir sub

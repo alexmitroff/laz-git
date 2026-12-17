@@ -6,7 +6,7 @@
     <CompilerOptions>
       <Version Value="11"/>
       <SearchPaths>
-        <OtherUnitFiles Value="integration;source_editor;form;form/frame"/>
+        <OtherUnitFiles Value="core;integration;source_editor;form;form/frame"/>
         <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/>
       </SearchPaths>
       <Other>
@@ -84,7 +84,7 @@
         <UnitName Value="uWindows"/>
       </Item>
       <Item>
-        <Filename Value="uWorker.pas"/>
+        <Filename Value="core/uWorker.pas"/>
         <UnitName Value="uWorker"/>
       </Item>
       <Item>
