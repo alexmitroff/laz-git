@@ -10,9 +10,19 @@ cd "$tmp"
 cat > git <<'EOF'
 #!/bin/sh
 case "$2" in
-  add) exit 0 ;;
+  add)
+    if [ "$4" = writing ]; then
+      touch writing
+      sleep 0.3
+      touch written
+    fi
+    exit 0 ;;
   reset) echo 'reset failed' >&2; touch failed; exit 1 ;;
   status)
+    if [ -f written ]; then
+      echo "$$" > refreshing
+      exec sleep 10
+    fi
     if [ -f failed ]; then exit 1; fi
     # A valid first record must not be published after an exception.
     printf ' M unit.pas\000'
@@ -31,5 +41,9 @@ PATH="$tmp:$PATH" timeout 35 ./worker
 test -s pid
 if kill -0 "$(cat pid)" 2>/dev/null; then
   echo 'Oversized Git command still running' >&2
+  exit 1
+fi
+if kill -0 "$(cat refreshing)" 2>/dev/null; then
+  echo 'Status process still running after shutdown' >&2
   exit 1
 fi

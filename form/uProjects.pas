@@ -101,6 +101,7 @@ end;
 destructor TLazGitProjects.Destroy;
 begin
   FreeAndNil(FDiscoveryTimer);
+  FreeAndNil(FTimer);
   if Assigned(SourceEditorManagerIntf) then
   begin
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorCreate, @EditorOpened);

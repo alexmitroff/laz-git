@@ -29,6 +29,12 @@ type
 
   TIndexWorker = class(TStatusWorker)
   private
+    const
+      Writing = 0;
+      Refreshing = 1;
+      Closing = 2;
+  private
+    FPhase: LongInt;
     FFile: TFileStatus;
     FUnstage: Boolean;
     FIndexUpdated: Boolean;
@@ -38,6 +44,7 @@ type
     procedure Lookup; override;
   public
     constructor Create(const Root: string; const Item: TFileStatus; Unstage: Boolean);
+    procedure FinishWrite;
     property Error: string read GetError;
   end;
 
@@ -99,8 +106,16 @@ constructor TIndexWorker.Create(const Root: string; const Item: TFileStatus;
   Unstage: Boolean);
 begin
   inherited Create(Root);
+  FPhase := Writing;
   FFile := Item;
   FUnstage := Unstage;
+end;
+
+procedure TIndexWorker.FinishWrite;
+begin
+  // Never interrupt an index write. Only the subsequent status read is disposable.
+  if InterlockedExchange(FPhase, Closing) = Refreshing then Terminate;
+  WaitFor;
 end;
 
 function TIndexWorker.GetError: string;
@@ -148,7 +163,8 @@ begin
     on E: Exception do
       if E.Message <> '' then FError := E.Message;
   end;
-  inherited Lookup;
+  if InterlockedCompareExchange(FPhase, Refreshing, Writing) = Writing then
+    inherited Lookup;
 end;
 
 end.

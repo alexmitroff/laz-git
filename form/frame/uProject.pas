@@ -86,9 +86,11 @@ end;
 
 destructor TLazGitProjectFrame.Destroy;
 begin
+  FreeAndNil(FStatusTimer);
   if Assigned(GitSettings) then GitSettings.RemoveHandlerAfterWrite(@ApplyTheme);
   if Assigned(FProject) then FProject.Branch.OnCaptionChanged := nil;
-  if Assigned(FIndexWorker) then FIndexWorker.WaitFor;
+  if Assigned(FStatusWorker) then FStatusWorker.Terminate;
+  if Assigned(FIndexWorker) then FIndexWorker.FinishWrite;
   FIndexWorker.Free;
   FStatusWorker.Free;
   inherited Destroy;

@@ -60,6 +60,37 @@ begin
   end;
 end;
 
+procedure CheckShutdown(const Phase: string);
+var
+  Item: TFileStatus;
+  Action: TIndexWorker;
+  Start: QWord;
+begin
+  Item := Default(TFileStatus);
+  Item.Path := Phase;
+  Action := TIndexWorker.Create(GetCurrentDir, Item, False);
+  try
+    Action.Start;
+    Start := GetTickCount64;
+    while not FileExists(Phase) do
+    begin
+      if Action.Finished or (GetTickCount64 - Start > 3000) then
+        raise Exception.Create('Did not reach ' + Phase);
+      Sleep(5);
+    end;
+    Start := GetTickCount64;
+    Action.FinishWrite;
+    if GetTickCount64 - Start > 1500 then
+      raise Exception.Create('Shutdown waited for status');
+    if Assigned(Action.FatalException) then raise Exception.Create(Action.FailureMessage);
+    if not FileExists('written') then raise Exception.Create('Index write interrupted');
+    if (Phase = 'writing') and FileExists('refreshing') then
+      raise Exception.Create('Shutdown started a new status read');
+  finally
+    Action.Free;
+  end;
+end;
+
 var
   Probe: TOutputWorker;
 begin
@@ -74,4 +105,6 @@ begin
   end;
   CheckIndexFailure(False);
   CheckIndexFailure(True);
+  CheckShutdown('writing');
+  CheckShutdown('refreshing');
 end.
