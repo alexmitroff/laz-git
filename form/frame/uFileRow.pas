@@ -26,13 +26,27 @@ type
 implementation
 
 uses
-  Graphics, SysUtils, uSettings;
+  Graphics, SysUtils, uIcons, uSettings;
 
 {$R *.lfm}
 
 procedure TLazGitFileRow.SetFile(const Item: TFileStatus; Staged: Boolean);
 var
   Code: Char;
+
+  procedure SetAction(Button: TSpeedButton; const Icon, Fallback: string);
+  begin
+    if IconsAvailable then
+    begin
+      Button.Font.Name := IconFont;
+      // Child alignment can be deferred until the project panel finishes sizing.
+      Button.Font.Height := -(Height * 2 div 3);
+      Button.Font.Color := clBtnText;
+      Button.Caption := Icon;
+    end
+    else
+      Button.Caption := Fallback;
+  end;
 
   procedure SetStatus(Role: TGitColorRole; Letter: Char; const HintText: string);
   begin
@@ -45,16 +59,18 @@ begin
   FItem := Item;
   FileLabel.Caption := ExtractFileName(Item.Path);
   FileLabel.Hint := Item.Path;
+  SetAction(OpenButton, IconOpen, 'O');
+  SetAction(ReverseButton, IconDiscard, 'R');
   ReverseButton.Visible := not Staged;
   if Staged then
   begin
-    StageButton.Caption := 'U';
+    SetAction(StageButton, IconUnstage, 'U');
     StageButton.Hint := 'Unstage file';
     Code := Item.IndexCode;
   end
   else
   begin
-    StageButton.Caption := 'S';
+    SetAction(StageButton, IconStage, 'S');
     StageButton.Hint := 'Stage file';
     Code := Item.WorkTreeCode;
   end;

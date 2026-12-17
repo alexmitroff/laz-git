@@ -17,7 +17,8 @@ const
   IconRefresh = #$EE#$80#$88;
   IconOpen = #$EE#$80#$89;
 
-function RegisterGitIcons: Boolean;
+procedure RegisterGitIcons;
+function IconsAvailable: Boolean;
 
 implementation
 
@@ -27,19 +28,28 @@ uses
 // Regenerate with: lazres images/lazgiticons.res images/lazgit*.png images/lazgiticons.ttf
 {$R ../images/lazgiticons.res}
 
-function RegisterGitIcons: Boolean;
+var
+  Registered: Boolean;
+
+function IconsAvailable: Boolean;
+begin
+  Result := Registered;
+end;
+
+procedure RegisterGitIcons;
 var
   Font: TResourceStream;
 begin
+  if Registered then Exit;
   try
     Font := TResourceStream.Create(HInstance, 'LAZGITICONS', RT_RCDATA);
     try
-      Result := TGitFontPlatform.RegisterFont(Font.Memory, Font.Size);
+      Registered := TGitFontPlatform.RegisterFont(Font.Memory, Font.Size);
     finally
       Font.Free;
     end;
   except
-    on EResNotFound do Result := False;
+    on EResNotFound do Registered := False;
   end;
 end;
 
