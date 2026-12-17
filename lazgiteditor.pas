@@ -22,14 +22,11 @@ type
     FWorker: TBlameWorker;
     FOverlay: TLazGitOverlay;
     FBranch: TLazGitBranch;
-    FOnBranchCaption: TNotifyEvent;
     FCache: TPartialBlameCache;
     FCaretLine: Integer;
     FModified: Boolean;
     FEditor: TSourceEditorInterface;
     FChangeStamp: Int64;
-    procedure PublishBranch(Sender: TObject);
-    function GetBranchName: string;
     procedure EditorChanged({%H-}Sender: TObject);
     procedure RefreshBranch(Sender: TObject);
     procedure BranchChanged(Sender: TObject);
@@ -45,8 +42,6 @@ type
     destructor Destroy; override;
     property Snapshot: TBlameSnapshot read FCache.Snapshot;
     property Annotation: string read GetAnnotation;
-    property BranchName: string read GetBranchName;
-    property OnBranchCaption: TNotifyEvent read FOnBranchCaption write FOnBranchCaption;
   end;
 
 implementation
@@ -92,11 +87,7 @@ end;
 
 destructor TLazGitEditor.Destroy;
 begin
-  if Assigned(FBranch) then
-  begin
-    FBranch.OnBranchChanged := nil;
-    FBranch.OnCaptionChanged := nil;
-  end;
+  if Assigned(FBranch) then FBranch.OnBranchChanged := nil;
   FTimer.Enabled := False;
   FCompletion.Enabled := False;
   if Assigned(SourceEditorManagerIntf) then
@@ -132,32 +123,13 @@ end;
 
 procedure TLazGitEditor.EditorDestroyed(Sender: TObject);
 begin
-  if Sender = FEditor then
-  begin
-    Reset;
-    PublishBranch(nil);
-  end;
+  if Sender = FEditor then Reset;
 end;
 
 procedure TLazGitEditor.Notification(AComponent: TComponent; Operation: TOperation);
 begin
-  if (Operation = opRemove) and (AComponent = FBranch) then
-  begin
-    FBranch := nil;
-    PublishBranch(nil);
-  end;
+  if (Operation = opRemove) and (AComponent = FBranch) then FBranch := nil;
   inherited Notification(AComponent, Operation);
-end;
-
-function TLazGitEditor.GetBranchName: string;
-begin
-  if Assigned(FEditor) and Assigned(FBranch) then Result := FBranch.Caption
-  else Result := UnknownBranch;
-end;
-
-procedure TLazGitEditor.PublishBranch(Sender: TObject);
-begin
-  if Assigned(FOnBranchCaption) then FOnBranchCaption(Self);
 end;
 
 procedure TLazGitEditor.BranchChanged(Sender: TObject);
@@ -189,13 +161,11 @@ begin
     if Assigned(FBranch) then
     begin
       FBranch.OnBranchChanged := nil;
-      FBranch.OnCaptionChanged := nil;
       FBranch.RemoveFreeNotification(Self);
     end;
     FBranch := Branch;
     FBranch.FreeNotification(Self);
     FBranch.OnBranchChanged := @BranchChanged;
-    FBranch.OnCaptionChanged := @PublishBranch;
   end;
   Branch.UpdateBranch(Window.ActiveEditor.FileName, Sender <> nil);
 end;
@@ -215,11 +185,7 @@ begin
   Editor := SourceEditorManagerIntf.ActiveEditor;
   if (Editor = nil) or not (Editor.EditorControl is TCustomSynEdit) then
   begin
-    if Assigned(FEditor) then
-    begin
-      Reset;
-      PublishBranch(nil);
-    end;
+    if Assigned(FEditor) then Reset;
     Exit;
   end;
   Edit := TCustomSynEdit(Editor.EditorControl);
@@ -237,11 +203,7 @@ begin
 
   Reset;
   FEditor := Editor;
-  if FileChanged then
-  begin
-    RefreshBranch(nil);
-    PublishBranch(nil);
-  end;
+  if FileChanged then RefreshBranch(nil);
   FChangeStamp := Edit.ChangeStamp;
   FModified := Edit.Modified;
   FCaretLine := Editor.CursorTextXY.Y;

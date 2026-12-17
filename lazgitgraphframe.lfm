@@ -1,0 +1,12 @@
+object LazGitGraphFrame: TLazGitGraphFrame
+  Width = 360
+  Height = 40
+  AutoSize = True
+  object Heading: TLabel
+    Align = alTop
+    BorderSpacing.Around = 8
+    Caption = 'Graph'
+    Font.Style = [fsBold]
+    ParentFont = False
+  end
+end

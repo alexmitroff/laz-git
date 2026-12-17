@@ -5,24 +5,19 @@ unit LazGitForm;
 interface
 
 uses
-  Classes, Forms, StdCtrls, LazGitEditor;
+  Classes, Forms, LazGitProject, LazGitChangesFrame;
 
 const
   GitIconName = 'lazgit';
 
 type
   TLazGitWindow = class(TForm)
-    BranchLabel: TLabel;
-    MessageLabel: TLabel;
-    procedure FitBranch(Sender: TObject);
+    ScrollBox: TScrollBox;
   private
-    FEditor: TLazGitEditor;
-    procedure UpdateBranch(Sender: TObject);
+    FChanges: TLazGitChangesFrame;
     procedure UpdateWindowMenu(Sender: TObject);
-  protected
-    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
-    procedure BindEditor(Editor: TLazGitEditor);
+    procedure BindProjects(Projects: TLazGitProjects);
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   end;
@@ -30,83 +25,36 @@ type
 implementation
 
 uses
-  Controls, IDEImagesIntf, MenuIntf, LazGitMessage, LazUTF8;
+  Controls, IDEImagesIntf, MenuIntf, LazGitGraphFrame;
 
 {$R *.lfm}
 
 constructor TLazGitWindow.Create(AOwner: TComponent);
 var
-  MessageBox: TLazGitMessage;
+  Graph: TLazGitGraphFrame;
 begin
   inherited Create(AOwner);
-  MessageBox := TLazGitMessage.Create(Self);
-  MessageBox.Top := ClientHeight;
-  MessageBox.Align := alTop;
-  MessageBox.BorderSpacing.Around := Scale96ToFont(8);
-  MessageBox.Height := Scale96ToFont(22);
-  MessageBox.WordWrap := True;
-  MessageBox.WantReturns := True;
-  MessageBox.WantTabs := False;
-  MessageBox.Parent := Self;
-  ActiveControl := MessageBox;
+  FChanges := TLazGitChangesFrame.Create(Self);
+  FChanges.Align := alTop;
+  FChanges.Parent := ScrollBox;
+  Graph := TLazGitGraphFrame.Create(Self);
+  Graph.Top := FChanges.Height;
+  Graph.Align := alTop;
+  Graph.Parent := ScrollBox;
   // Inactive docked tabs can still appear in the Window menu.
   mnuWindow.AddHandlerOnShow(@UpdateWindowMenu);
 end;
 
 destructor TLazGitWindow.Destroy;
 begin
-  if Assigned(FEditor) then FEditor.OnBranchCaption := nil;
   if Assigned(mnuWindow) and not Application.Terminated then
     mnuWindow.RemoveHandlerOnShow(@UpdateWindowMenu);
   inherited Destroy;
 end;
 
-procedure TLazGitWindow.BindEditor(Editor: TLazGitEditor);
+procedure TLazGitWindow.BindProjects(Projects: TLazGitProjects);
 begin
-  FEditor := Editor;
-  FEditor.FreeNotification(Self);
-  FEditor.OnBranchCaption := @UpdateBranch;
-  UpdateBranch(Editor);
-end;
-
-procedure TLazGitWindow.Notification(AComponent: TComponent; Operation: TOperation);
-begin
-  if (Operation = opRemove) and (AComponent = FEditor) then FEditor := nil;
-  inherited Notification(AComponent, Operation);
-end;
-
-procedure TLazGitWindow.UpdateBranch(Sender: TObject);
-begin
-  BranchLabel.Hint := FEditor.BranchName;
-  FitBranch(BranchLabel);
-end;
-
-procedure TLazGitWindow.FitBranch(Sender: TObject);
-const
-  Ellipsis = '…';
-var
-  FullName: string;
-  Lo, Hi, Mid: Integer;
-begin
-  if not Assigned(BranchLabel) or (csLoading in ComponentState) then Exit;
-  FullName := BranchLabel.Hint;
-  BranchLabel.Canvas.Font.Assign(BranchLabel.Font);
-  if BranchLabel.Canvas.TextWidth(FullName) <= BranchLabel.ClientWidth then
-  begin
-    BranchLabel.Caption := FullName;
-    Exit;
-  end;
-  Lo := 0;
-  Hi := UTF8Length(FullName);
-  while Lo < Hi do
-  begin
-    Mid := (Lo + Hi + 1) div 2;
-    if BranchLabel.Canvas.TextWidth(UTF8Copy(FullName, 1, Mid) + Ellipsis) <= BranchLabel.ClientWidth then
-      Lo := Mid
-    else
-      Hi := Mid - 1;
-  end;
-  BranchLabel.Caption := UTF8Copy(FullName, 1, Lo) + Ellipsis;
+  FChanges.BindProjects(Projects);
 end;
 
 procedure TLazGitWindow.UpdateWindowMenu(Sender: TObject);

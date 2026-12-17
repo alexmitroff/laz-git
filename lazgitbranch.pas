@@ -22,7 +22,7 @@ type
     property Branch: string read FBranch;
   end;
 
-  TLazGitBranch = class(TLabel)
+  TBranchTracker = class(TComponent)
   private
     FDirectory, FCommit: string;
     FHasBranch: Boolean;
@@ -30,18 +30,33 @@ type
     FOnCaptionChanged: TNotifyEvent;
     FTimer: TTimer;
     FWorker: TBranchWorker;
-    FBar: TStatusBar;
+    FCaption: string;
     FWatcher: TGitWatcher;
     procedure ScheduleRefresh;
-    procedure BarVisibilityChanged(Sender: TObject);
     procedure CheckResult(Sender: TObject);
     procedure SetBranch(const Value: string);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    procedure UpdateBranch(const FileName: string; Force: Boolean);
+    procedure UpdateDirectory(const Dir: string; Force: Boolean);
+    property Caption: string read FCaption;
     property OnBranchChanged: TNotifyEvent read FOnBranchChanged write FOnBranchChanged;
     property OnCaptionChanged: TNotifyEvent read FOnCaptionChanged write FOnCaptionChanged;
+  end;
+
+  TLazGitBranch = class(TLabel)
+  private
+    FBar: TStatusBar;
+    FTracker: TBranchTracker;
+    FOnBranchChanged: TNotifyEvent;
+    procedure BarVisibilityChanged(Sender: TObject);
+    procedure UpdateCaption(Sender: TObject);
+    procedure BranchChanged(Sender: TObject);
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    procedure UpdateBranch(const FileName: string; Force: Boolean);
+    property OnBranchChanged: TNotifyEvent read FOnBranchChanged write FOnBranchChanged;
   end;
 
 implementation
@@ -98,6 +113,25 @@ begin
   // Lazarus addresses its built-in panels by index. Reserve space beside panel 0.
   AnchorParallel(akTop, 0, FBar);
   AnchorParallel(akBottom, 0, FBar);
+  FTracker := TBranchTracker.Create(Self);
+  FTracker.OnCaptionChanged := @UpdateCaption;
+  FTracker.OnBranchChanged := @BranchChanged;
+  UpdateCaption(nil);
+end;
+
+destructor TLazGitBranch.Destroy;
+begin
+  if not (csDestroying in FBar.ComponentState) then
+  begin
+    FBar.RemoveHandlerOnVisibleChanged(@BarVisibilityChanged);
+    FBar.BorderSpacing.Left := 0;
+  end;
+  inherited Destroy;
+end;
+
+constructor TBranchTracker.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
   FTimer := TTimer.Create(Self);
   FTimer.Enabled := False;
   FTimer.Interval := 50;
@@ -105,14 +139,9 @@ begin
   SetBranch(UnknownBranch);
 end;
 
-destructor TLazGitBranch.Destroy;
+destructor TBranchTracker.Destroy;
 begin
   FTimer.Enabled := False;
-  if not (csDestroying in FBar.ComponentState) then
-  begin
-    FBar.RemoveHandlerOnVisibleChanged(@BarVisibilityChanged);
-    FBar.BorderSpacing.Left := 0;
-  end;
   FWorker.Free;
   FWatcher.Free;
   inherited Destroy;
@@ -123,22 +152,34 @@ begin
   Visible := FBar.Visible;
 end;
 
-procedure TLazGitBranch.SetBranch(const Value: string);
+procedure TLazGitBranch.BranchChanged(Sender: TObject);
 begin
-  Caption := Value;
-  Hint := Value;
+  if Assigned(FOnBranchChanged) then FOnBranchChanged(Self);
+end;
+
+procedure TLazGitBranch.UpdateCaption(Sender: TObject);
+begin
+  Caption := FTracker.Caption;
+  Hint := Caption;
   ShowHint := True;
   Canvas.Font.Assign(Font);
-  Width := Min(Canvas.TextWidth(Value) + Scale96ToFont(16), Scale96ToFont(220));
+  Width := Min(Canvas.TextWidth(Caption) + Scale96ToFont(16), Scale96ToFont(220));
   FBar.BorderSpacing.Left := Width;
+end;
+
+procedure TBranchTracker.SetBranch(const Value: string);
+begin
+  FCaption := Value;
   if Assigned(FOnCaptionChanged) then FOnCaptionChanged(Self);
 end;
 
 procedure TLazGitBranch.UpdateBranch(const FileName: string; Force: Boolean);
-var
-  Dir: string;
 begin
-  Dir := ExtractFileDir(FileName);
+  FTracker.UpdateDirectory(ExtractFileDir(FileName), Force);
+end;
+
+procedure TBranchTracker.UpdateDirectory(const Dir: string; Force: Boolean);
+begin
   if not Force and (Dir = FDirectory) then Exit;
   if Dir <> FDirectory then
   begin
@@ -154,7 +195,7 @@ begin
   ScheduleRefresh;
 end;
 
-procedure TLazGitBranch.ScheduleRefresh;
+procedure TBranchTracker.ScheduleRefresh;
 begin
   // Git usually replaces HEAD atomically. Discard the old inode's watch.
   FreeAndNil(FWatcher);
@@ -162,7 +203,7 @@ begin
   FTimer.Enabled := True;
 end;
 
-procedure TLazGitBranch.CheckResult(Sender: TObject);
+procedure TBranchTracker.CheckResult(Sender: TObject);
 var
   BranchChanged: Boolean;
 begin

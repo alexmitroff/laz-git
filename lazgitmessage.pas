@@ -70,7 +70,8 @@ end;
 
 procedure TLazGitMessage.QueueResize;
 begin
-  if FResizeQueued or not HandleAllocated or (csDestroying in ComponentState) then Exit;
+  if FResizeQueued or not HandleAllocated or
+    (ComponentState * [csDesigning, csDestroying] <> []) then Exit;
   FResizeQueued := True;
   Application.QueueAsyncCall(@FitText, 0);
 end;

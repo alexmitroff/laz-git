@@ -16,6 +16,34 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="lazgitproject.pas"/>
+        <UnitName Value="LazGitProject"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitprojectframe.pas"/>
+        <UnitName Value="LazGitProjectFrame"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitprojectframe.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitchangesframe.pas"/>
+        <UnitName Value="LazGitChangesFrame"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitchangesframe.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitgraphframe.pas"/>
+        <UnitName Value="LazGitGraphFrame"/>
+      </Item>
+      <Item>
+        <Filename Value="lazgitgraphframe.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
         <Filename Value="lazgitmessage.pas"/>
         <UnitName Value="LazGitMessage"/>
       </Item>

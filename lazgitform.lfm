@@ -2,25 +2,9 @@ object LazGitWindow: TLazGitWindow
   Height = 480
   Width = 360
   Caption = 'Git'
-  object BranchLabel: TLabel
-    Align = alTop
-    BorderSpacing.Left = 8
-    BorderSpacing.Top = 8
-    BorderSpacing.Right = 8
-    Font.Style = [fsBold]
-    ParentFont = False
-    ShowAccelChar = False
-    ShowHint = True
-    WordWrap = False
-    OnResize = FitBranch
-  end
-  object MessageLabel: TLabel
-    Top = 32
-    Align = alTop
-    BorderSpacing.Left = 8
-    BorderSpacing.Top = 8
-    BorderSpacing.Right = 8
-    Caption = 'Message (Ctrl+Enter to commit)'
-    ShowAccelChar = False
+  object ScrollBox: TScrollBox
+    Align = alClient
+    BorderStyle = bsNone
+    HorzScrollBar.Visible = False
   end
 end

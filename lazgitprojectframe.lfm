@@ -1,0 +1,59 @@
+object LazGitProjectFrame: TLazGitProjectFrame
+  Width = 350
+  Height = 140
+  object ProjectPanel: TPanel
+    Width = 350
+    Height = 140
+    Align = alTop
+    AutoSize = True
+    BevelOuter = bvNone
+    BorderStyle = bsSingle
+    Caption = ''
+    object ProjectLabel: TLabel
+      Align = alTop
+      Caption = 'project name'
+      BorderSpacing.Around = 8
+      Font.Style = [fsBold]
+      ParentFont = False
+      ShowAccelChar = False
+      ShowHint = True
+      OnResize = FitHeading
+    end
+    object BranchLabel: TLabel
+      Top = 32
+      Caption = 'branch name'
+      Align = alTop
+      BorderSpacing.Left = 16
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 8
+      Font.Style = [fsBold]
+      ParentFont = False
+      ShowAccelChar = False
+      ShowHint = True
+      WordWrap = False
+      OnResize = FitHeading
+    end
+    object MessageLabel: TLabel
+      Top = 64
+      Align = alTop
+      BorderSpacing.Left = 16
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 8
+      Caption = 'Message (Ctrl+Enter to commit)'
+      ShowAccelChar = False
+    end
+    object MessageBox: TLazGitMessage
+      Top = 96
+      Height = 22
+      Align = alTop
+      BorderSpacing.Left = 16
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
+      WantReturns = True
+      WantTabs = False
+      WordWrap = True
+      OnChange = MessageChanged
+    end
+  end
+end
