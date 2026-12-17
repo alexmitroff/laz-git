@@ -4,6 +4,9 @@ unit uLinux;
 
 interface
 
+uses
+  Process;
+
 type
   TLinuxGitFont = class
   public
@@ -16,8 +19,12 @@ type
   end;
 
   TLinuxGitProcess = class
+  private
+    class procedure CreateGroup(Sender: TObject);
   public
     class function FindGit: string; static;
+    class procedure Start(Git: TProcess); static;
+    class procedure Stop(Git: TProcess); static;
     class procedure PrepareThread; static;
     class procedure PrepareInput(Handle: THandle); static;
     // Positive: bytes written. Zero: retry later. Negative: pipe failed.
@@ -98,6 +105,7 @@ begin
 end;
 
 function MakeTempFile(Template: PChar): cint; cdecl; external 'c' name 'mkstemp';
+function SetProcessGroup(PID, Group: TPid): cint; cdecl; external 'c' name 'setpgid';
 
 class function TLinuxGitFiles.CreateTempFile(out FileName: string): THandle;
 begin
@@ -109,6 +117,38 @@ end;
 class function TLinuxGitProcess.FindGit: string;
 begin
   Result := FileSearch('git', GetEnvironmentVariable('PATH'), []);
+end;
+
+class procedure TLinuxGitProcess.CreateGroup(Sender: TObject);
+begin
+  // After fork, only use async-signal-safe calls until exec.
+  if SetProcessGroup(0, 0) <> 0 then fpExit(127);
+end;
+
+class procedure TLinuxGitProcess.Start(Git: TProcess);
+begin
+  Git.OnForkEvent := @CreateGroup;
+  Git.Execute;
+end;
+
+class procedure TLinuxGitProcess.Stop(Git: TProcess);
+var
+  PID: TPid;
+begin
+  if not Git.Running then Exit;
+  PID := Git.ProcessID;
+  // Cancellation can arrive before the child's fork callback runs.
+  if (PID <= 1) or (fpKill(-PID, SIGTERM) <> 0) then
+  begin
+    Git.Terminate(1);
+    Exit;
+  end;
+  // Keep the leader unreaped until the last signal so its PID cannot be reused.
+  Sleep(50);
+  if (fpKill(-PID, SIGKILL) <> 0) and (fpGetErrno <> ESysESRCH) then
+    Git.Terminate(1)
+  else
+    Git.WaitOnExit;
 end;
 
 class procedure TLinuxGitProcess.PrepareThread;

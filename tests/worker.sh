@@ -20,8 +20,13 @@ case "$2" in
   reset) echo 'reset failed' >&2; touch failed; exit 1 ;;
   status)
     if [ -f written ]; then
+      # Let the fake Git parent reap its helper when the whole group is stopped.
+      trap 'wait; exit 0' TERM
+      sleep 10 &
+      echo "$!" > helper
       echo "$$" > refreshing
-      exec sleep 10
+      wait
+      exit 0
     fi
     if [ -f failed ]; then exit 1; fi
     # A valid first record must not be published after an exception.
@@ -45,5 +50,10 @@ if kill -0 "$(cat pid)" 2>/dev/null; then
 fi
 if kill -0 "$(cat refreshing)" 2>/dev/null; then
   echo 'Status process still running after shutdown' >&2
+  exit 1
+fi
+test -s helper
+if kill -0 "$(cat helper)" 2>/dev/null; then
+  echo 'Git helper still running after shutdown' >&2
   exit 1
 fi

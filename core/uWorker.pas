@@ -121,12 +121,12 @@ begin
     Git.CurrentDirectory := Dir;
     Git.Options := [poUsePipes, poStderrToOutput];
     Git.Parameters.AddStrings(Args);
-    Git.Execute;
+    TGitProcessPlatform.Start(Git);
     try
       if ExchangeData(Git, Input, Output) then
         Result := Git.ExitCode = ExpectedExitCode;
     finally
-      if Git.Running then Git.Terminate(1);
+      TGitProcessPlatform.Stop(Git);
     end;
   finally
     Git.Free;
