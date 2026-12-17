@@ -22,11 +22,14 @@ type
     FWorker: TBlameWorker;
     FOverlay: TLazGitOverlay;
     FBranch: TLazGitBranch;
+    FOnBranchCaption: TNotifyEvent;
     FCache: TPartialBlameCache;
     FCaretLine: Integer;
     FModified: Boolean;
     FEditor: TSourceEditorInterface;
     FChangeStamp: Int64;
+    procedure PublishBranch(Sender: TObject);
+    function GetBranchName: string;
     procedure EditorChanged({%H-}Sender: TObject);
     procedure RefreshBranch(Sender: TObject);
     procedure BranchChanged(Sender: TObject);
@@ -42,6 +45,8 @@ type
     destructor Destroy; override;
     property Snapshot: TBlameSnapshot read FCache.Snapshot;
     property Annotation: string read GetAnnotation;
+    property BranchName: string read GetBranchName;
+    property OnBranchCaption: TNotifyEvent read FOnBranchCaption write FOnBranchCaption;
   end;
 
 implementation
@@ -87,7 +92,11 @@ end;
 
 destructor TLazGitEditor.Destroy;
 begin
-  if Assigned(FBranch) then FBranch.OnBranchChanged := nil;
+  if Assigned(FBranch) then
+  begin
+    FBranch.OnBranchChanged := nil;
+    FBranch.OnCaptionChanged := nil;
+  end;
   FTimer.Enabled := False;
   FCompletion.Enabled := False;
   if Assigned(SourceEditorManagerIntf) then
@@ -123,13 +132,32 @@ end;
 
 procedure TLazGitEditor.EditorDestroyed(Sender: TObject);
 begin
-  if Sender = FEditor then Reset;
+  if Sender = FEditor then
+  begin
+    Reset;
+    PublishBranch(nil);
+  end;
 end;
 
 procedure TLazGitEditor.Notification(AComponent: TComponent; Operation: TOperation);
 begin
-  if (Operation = opRemove) and (AComponent = FBranch) then FBranch := nil;
+  if (Operation = opRemove) and (AComponent = FBranch) then
+  begin
+    FBranch := nil;
+    PublishBranch(nil);
+  end;
   inherited Notification(AComponent, Operation);
+end;
+
+function TLazGitEditor.GetBranchName: string;
+begin
+  if Assigned(FEditor) and Assigned(FBranch) then Result := FBranch.Caption
+  else Result := UnknownBranch;
+end;
+
+procedure TLazGitEditor.PublishBranch(Sender: TObject);
+begin
+  if Assigned(FOnBranchCaption) then FOnBranchCaption(Self);
 end;
 
 procedure TLazGitEditor.BranchChanged(Sender: TObject);
@@ -161,11 +189,13 @@ begin
     if Assigned(FBranch) then
     begin
       FBranch.OnBranchChanged := nil;
+      FBranch.OnCaptionChanged := nil;
       FBranch.RemoveFreeNotification(Self);
     end;
     FBranch := Branch;
     FBranch.FreeNotification(Self);
     FBranch.OnBranchChanged := @BranchChanged;
+    FBranch.OnCaptionChanged := @PublishBranch;
   end;
   Branch.UpdateBranch(Window.ActiveEditor.FileName, Sender <> nil);
 end;
@@ -175,7 +205,7 @@ var
   Editor: TSourceEditorInterface;
   Edit: TCustomSynEdit;
   First, Last, Height: Integer;
-  DocumentChanged: Boolean;
+  DocumentChanged, FileChanged: Boolean;
 begin
   if not Assigned(SourceEditorManagerIntf) then
   begin
@@ -185,15 +215,19 @@ begin
   Editor := SourceEditorManagerIntf.ActiveEditor;
   if (Editor = nil) or not (Editor.EditorControl is TCustomSynEdit) then
   begin
-    if Assigned(FEditor) then Reset;
+    if Assigned(FEditor) then
+    begin
+      Reset;
+      PublishBranch(nil);
+    end;
     Exit;
   end;
   Edit := TCustomSynEdit(Editor.EditorControl);
   Height := Max(1, Edit.LinesInWindow);
   First := Max(1, Edit.TopLine);
   Last := Max(First, Edit.ScreenXYToTextXY(Point(1, Height + 1)).Y);
-  DocumentChanged := (Editor <> FEditor) or (Edit.ChangeStamp <> FChangeStamp) or
-    (Editor.FileName <> Snapshot.FileName);
+  FileChanged := (Editor <> FEditor) or (Editor.FileName <> Snapshot.FileName);
+  DocumentChanged := FileChanged or (Edit.ChangeStamp <> FChangeStamp);
   if not DocumentChanged and (Edit.Modified = FModified) and FCache.Covers(First, Last) then
   begin
     FCaretLine := Editor.CursorTextXY.Y;
@@ -201,10 +235,13 @@ begin
     Exit;
   end;
 
-  if (Editor <> FEditor) or (Editor.FileName <> Snapshot.FileName) then
-    RefreshBranch(nil);
   Reset;
   FEditor := Editor;
+  if FileChanged then
+  begin
+    RefreshBranch(nil);
+    PublishBranch(nil);
+  end;
   FChangeStamp := Edit.ChangeStamp;
   FModified := Edit.Modified;
   FCaretLine := Editor.CursorTextXY.Y;

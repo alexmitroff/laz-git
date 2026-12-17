@@ -7,6 +7,9 @@ interface
 uses
   Classes, StdCtrls, ExtCtrls, ComCtrls, LazGitWorker, LazGitPlatform;
 
+const
+  UnknownBranch = '¯\_(ツ)_/¯';
+
 type
   TBranchWorker = class(TGitWorker)
   private
@@ -24,6 +27,7 @@ type
     FDirectory, FCommit: string;
     FHasBranch: Boolean;
     FOnBranchChanged: TNotifyEvent;
+    FOnCaptionChanged: TNotifyEvent;
     FTimer: TTimer;
     FWorker: TBranchWorker;
     FBar: TStatusBar;
@@ -37,15 +41,13 @@ type
     destructor Destroy; override;
     procedure UpdateBranch(const FileName: string; Force: Boolean);
     property OnBranchChanged: TNotifyEvent read FOnBranchChanged write FOnBranchChanged;
+    property OnCaptionChanged: TNotifyEvent read FOnCaptionChanged write FOnCaptionChanged;
   end;
 
 implementation
 
 uses
   SysUtils, Controls, Math, Graphics;
-
-const
-  UnknownBranch = '¯\_(ツ)_/¯';
 
 constructor TBranchWorker.Create(const Directory: string; Watcher: TGitWatcher);
 begin
@@ -129,6 +131,7 @@ begin
   Canvas.Font.Assign(Font);
   Width := Min(Canvas.TextWidth(Value) + Scale96ToFont(16), Scale96ToFont(220));
   FBar.BorderSpacing.Left := Width;
+  if Assigned(FOnCaptionChanged) then FOnCaptionChanged(Self);
 end;
 
 procedure TLazGitBranch.UpdateBranch(const FileName: string; Force: Boolean);

@@ -17,12 +17,16 @@ uses
 const
   GitWindowName = 'LazGitWindow';
 
+var
+  GitEditor: TLazGitEditor;
+
 procedure CreateGitWindow(Sender: TObject; FormName: string;
   var AForm: TCustomForm; DisableAutoSizing: Boolean);
 var
   Bitmap: TBitmap;
 begin
   IDEWindowCreators.CreateForm(AForm, TLazGitWindow, DisableAutoSizing, Application);
+  TLazGitWindow(AForm).BindEditor(GitEditor);
   Bitmap := TBitmap.Create;
   try
     IDEImages.Images_16.ResolutionForControl[16, AForm].Resolution.GetBitmap(
@@ -40,7 +44,7 @@ end;
 
 procedure Register;
 begin
-  TLazGitEditor.Create(Application);
+  GitEditor := TLazGitEditor.Create(Application);
   IDEWindowCreators.Add(GitWindowName, @CreateGitWindow, nil, '200', '150', '+360', '+480');
   RegisterIDEMenuCommand(itmViewMainWindows, 'ViewLazGit', 'Git', nil,
     @ShowGitWindow, nil, GitIconName);
