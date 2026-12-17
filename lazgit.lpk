@@ -17,6 +17,14 @@
     <Version Minor="1"/>
     <Files>
       <Item>
+        <Filename Value="options/uColorRow.pas"/>
+        <UnitName Value="uColorRow"/>
+      </Item>
+      <Item>
+        <Filename Value="options/uColorRow.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
         <Filename Value="options/uColors.pas"/>
         <UnitName Value="uColors"/>
       </Item>

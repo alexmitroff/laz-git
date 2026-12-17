@@ -1,0 +1,29 @@
+object LazGitColorRow: TLazGitColorRow
+  Width = 440
+  Height = 32
+  object RoleLabel: TLabel
+    Align = alLeft
+    Width = 160
+    AutoSize = False
+    Caption = 'Section background'
+    FocusControl = Selector
+    Layout = tlCenter
+  end
+  object Selector: TColorBox
+    Left = 168
+    Align = alClient
+    BorderSpacing.Left = 8
+    BorderSpacing.Right = 8
+    Style = [cbStandardColors, cbExtendedColors, cbSystemColors, cbIncludeDefault, cbCustomColor, cbPrettyNames]
+    Selected = clDefault
+    TabOrder = 0
+  end
+  object ResetButton: TButton
+    Left = 364
+    Align = alRight
+    AutoSize = True
+    Caption = 'Reset'
+    TabOrder = 1
+    OnClick = ResetButtonClick
+  end
+end

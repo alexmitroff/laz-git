@@ -1,4 +1,25 @@
 object LazGitColorsFrame: TLazGitColorsFrame
   Width = 480
   Height = 360
+  object ColorList: TScrollBox
+    Align = alClient
+    BorderStyle = bsNone
+    BorderSpacing.Around = 8
+    HorzScrollBar.Visible = False
+    TabOrder = 0
+  end
+  object Footer: TPanel
+    Align = alBottom
+    AutoSize = True
+    BevelOuter = bvNone
+    BorderSpacing.Around = 8
+    Caption = ''
+    TabOrder = 1
+    object ResetAllButton: TButton
+      Align = alRight
+      AutoSize = True
+      Caption = 'Reset All'
+      OnClick = ResetAllButtonClick
+    end
+  end
 end
