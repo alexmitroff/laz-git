@@ -228,9 +228,22 @@ begin
 end;
 
 procedure TLazGitProjectFrame.UpdateBranch(Sender: TObject);
+const
+  MaxBranchChars = 15;
+  SuffixChars = MaxBranchChars div 2;
+  PrefixChars = MaxBranchChars - SuffixChars;
+var
+  Branch: string;
+  BranchLength: Integer;
 begin
-  BranchLabel.Hint := FProject.Branch.Caption;
+  Branch := FProject.Branch.Caption;
+  BranchLabel.Hint := Branch;
   FitHeading(BranchLabel);
+  BranchLength := UTF8Length(Branch);
+  if BranchLength > MaxBranchChars then
+    Branch := UTF8Copy(Branch, 1, PrefixChars) + '...' +
+      UTF8Copy(Branch, BranchLength - SuffixChars + 1, SuffixChars);
+  CommitButton.Caption := 'Commit to "' + StringReplace(Branch, '&', '&&', [rfReplaceAll]) + '"';
 end;
 
 procedure TLazGitProjectFrame.FitHeading(Sender: TObject);
