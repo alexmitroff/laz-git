@@ -30,7 +30,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, SynGutterChanges, SynGutterLineOverview, uTheme, uSettings;
+  SysUtils, Math, SynGutterChanges, SynGutterLineOverview, uTheme, uSettings, uWorkerResult;
 
 type
   TMarker = (mkNone, mkAdded, mkUntracked, mkModified, mkDeleted);
@@ -207,8 +207,7 @@ begin
   if Assigned(FWorker) then
   begin
     if not FWorker.Finished then Exit;
-    FWorker.WaitFor;
-    if not FPending and not Assigned(FWorker.FatalException) then
+    if AcceptWorkerResult(FWorker) and not FPending then
       SetChanges(FWorker.Changes);
     FreeAndNil(FWorker);
   end;

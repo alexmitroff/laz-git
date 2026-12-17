@@ -63,7 +63,7 @@ type
 implementation
 
 uses
-  SysUtils, Controls, Math, Graphics, uSettings, uTheme;
+  SysUtils, Controls, Math, Graphics, uSettings, uTheme, uWorkerResult;
 
 constructor TBranchWorker.Create(const Directory: string; Watcher: TGitWatcher);
 begin
@@ -220,11 +220,12 @@ begin
   if Assigned(FWorker) then
   begin
     if not FWorker.Finished then Exit;
-    FWorker.WaitFor;
-    if FWorker.Terminated or (FWorker.FDirectory <> FDirectory) then
+    if not AcceptWorkerResult(FWorker) or (FWorker.FDirectory <> FDirectory) then
     begin
-      FreeAndNil(FWorker);
+      // Preserve the last valid caption and avoid a tight retry loop on errors.
       ScheduleRefresh;
+      if Assigned(FWorker.FatalException) then FTimer.Interval := 2000;
+      FreeAndNil(FWorker);
       Exit;
     end;
     BranchChanged := FHasBranch and

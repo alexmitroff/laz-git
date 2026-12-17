@@ -3,7 +3,7 @@ program Worker;
 {$mode objfpc}{$H+}
 
 uses
-  cthreads, SysUtils, uWorker;
+  cthreads, SysUtils, uWorker, uStatus;
 
 type
   TOutputWorker = class(TGitWorker)
@@ -30,6 +30,36 @@ begin
   end;
 end;
 
+procedure CheckIndexFailure(Unstage: Boolean);
+var
+  Item: TFileStatus;
+  Action: TIndexWorker;
+begin
+  Item := Default(TFileStatus);
+  Item.Path := 'unit.pas';
+  Action := TIndexWorker.Create(GetCurrentDir, Item, Unstage);
+  try
+    Action.Start;
+    Action.WaitFor;
+    if Action.Success then raise Exception.Create('Failed refresh accepted');
+    if Unstage then
+    begin
+      if Action.Error <> 'reset failed' then
+        raise Exception.Create('Refresh masked the index write error');
+    end
+    else
+    begin
+      if not (Action.FatalException is EGitOutputLimit) then
+        raise Exception.Create('Expected a status output limit exception');
+      if (Pos('Git index updated', Action.Error) <> 1) or
+        (Pos(Action.FailureMessage, Action.Error) = 0) then
+        raise Exception.Create('Missing write outcome or refresh error');
+    end;
+  finally
+    Action.Free;
+  end;
+end;
+
 var
   Probe: TOutputWorker;
 begin
@@ -42,4 +72,6 @@ begin
   finally
     Probe.Free;
   end;
+  CheckIndexFailure(False);
+  CheckIndexFailure(True);
 end.

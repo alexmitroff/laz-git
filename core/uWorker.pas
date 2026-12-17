@@ -23,12 +23,23 @@ type
     procedure Lookup; virtual; abstract;
     function RunGit(const Dir: string; const Args: array of string;
       const Input: string; out Output: string; ExpectedExitCode: Integer = 0): Boolean;
+  public
+    property Terminated;
+    function FailureMessage: string;
   end;
 
 implementation
 
 uses
   SysUtils, uPlatform;
+
+function TGitWorker.FailureMessage: string;
+begin
+  Result := '';
+  if not Assigned(FatalException) then Exit;
+  if FatalException is Exception then Result := Exception(FatalException).Message;
+  if Result = '' then Result := FatalException.ClassName;
+end;
 
 procedure TGitWorker.Execute;
 begin

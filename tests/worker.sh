@@ -9,6 +9,16 @@ cd "$tmp"
 # One extra byte on stderr must stop the command before it finishes.
 cat > git <<'EOF'
 #!/bin/sh
+case "$2" in
+  add) exit 0 ;;
+  reset) echo 'reset failed' >&2; touch failed; exit 1 ;;
+  status)
+    if [ -f failed ]; then exit 1; fi
+    # A valid first record must not be published after an exception.
+    printf ' M unit.pas\000'
+    exec head -c "$(cat limit)" /dev/zero ;;
+esac
+echo "$1" > limit
 head -c "$1" /dev/zero
 if [ "$2" = overflow ]; then
   echo "$$" > pid

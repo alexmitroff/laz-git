@@ -47,7 +47,7 @@ type
 implementation
 
 uses
-  SysUtils, Math, SynEdit, ComCtrls, uGutter;
+  SysUtils, Math, SynEdit, ComCtrls, uGutter, uWorkerResult;
 
 function TPartialBlameCache.Covers(First, Last: Integer): Boolean;
 begin
@@ -233,14 +233,14 @@ end;
 
 procedure TLazGitEditor.CheckResult(Sender: TObject);
 var
-  Current: Boolean;
+  Current, Completed: Boolean;
 begin
   if not FWorker.Finished then Exit;
   FCompletion.Enabled := False;
-  FWorker.WaitFor;
+  Completed := AcceptWorkerResult(FWorker);
   EditorChanged(Sender);
   Current := FWorker.Revision = Snapshot.Revision;
-  if Current then
+  if Current and Completed and Assigned(FEditor) then
   begin
     FCache.Page := FWorker.Page;
     FOverlay.Show(TCustomSynEdit(FEditor.EditorControl), FCaretLine, Annotation);

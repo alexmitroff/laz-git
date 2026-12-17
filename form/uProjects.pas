@@ -50,7 +50,7 @@ type
 implementation
 
 uses
-  SysUtils, SrcEditorIntf;
+  SysUtils, SrcEditorIntf, uWorkerResult;
 
 constructor TLazGitProject.Create(AOwner: TComponent; const ARoot: string);
 begin
@@ -160,8 +160,8 @@ begin
   if Assigned(FWorker) then
   begin
     if not FWorker.Finished then Exit;
-    FWorker.WaitFor;
-    Root := FWorker.FRoot;
+    Root := '';
+    if AcceptWorkerResult(FWorker) then Root := FWorker.FRoot;
     FreeAndNil(FWorker);
     if Root <> '' then FKnown.Add(FPending[0]);
     FPending.Delete(0);

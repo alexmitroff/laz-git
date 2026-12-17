@@ -51,7 +51,7 @@ type
 implementation
 
 uses
-  Controls, Dialogs, SysUtils, LazUTF8, uFileRow, uIcons, uSettings, uTheme;
+  Controls, Dialogs, SysUtils, LazUTF8, uFileRow, uIcons, uSettings, uTheme, uWorkerResult;
 
 {$R *.lfm}
 
@@ -139,6 +139,7 @@ end;
 procedure TLazGitProjectFrame.RefreshStatus(Sender: TObject);
 var
   Error: string;
+  Completed: Boolean;
 begin
   Error := '';
   if Assigned(FIndexWorker) then
@@ -147,7 +148,6 @@ begin
     if Assigned(FStatusWorker) and not FStatusWorker.Finished then Exit;
     FreeAndNil(FStatusWorker);
     if not FIndexWorker.Finished then Exit;
-    Error := FIndexWorker.Error;
     FStatusWorker := FIndexWorker;
     FIndexWorker := nil;
     StagedFiles.Enabled := True;
@@ -156,9 +156,11 @@ begin
   if Assigned(FStatusWorker) then
   begin
     if not FStatusWorker.Finished then Exit;
-    FStatusWorker.WaitFor;
     try
-      if FStatusWorker.Success then
+      Completed := AcceptWorkerResult(FStatusWorker);
+      if FStatusWorker is TIndexWorker then
+        Error := TIndexWorker(FStatusWorker).Error;
+      if Completed and FStatusWorker.Success then
       begin
         UpdateFiles(StagedFiles, FStatusWorker.Files, True);
         UpdateFiles(ChangedFiles, FStatusWorker.Files, False);

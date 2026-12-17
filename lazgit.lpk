@@ -105,6 +105,10 @@
         <UnitName Value="uDiff"/>
       </Item>
       <Item>
+        <Filename Value="integration/uWorkerResult.pas"/>
+        <UnitName Value="uWorkerResult"/>
+      </Item>
+      <Item>
         <Filename Value="integration/uPlatform.pas"/>
         <UnitName Value="uPlatform"/>
       </Item>

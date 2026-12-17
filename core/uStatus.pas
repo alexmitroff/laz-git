@@ -31,12 +31,14 @@ type
   private
     FFile: TFileStatus;
     FUnstage: Boolean;
+    FIndexUpdated: Boolean;
     FError: string;
+    function GetError: string;
   protected
     procedure Lookup; override;
   public
     constructor Create(const Root: string; const Item: TFileStatus; Unstage: Boolean);
-    property Error: string read FError;
+    property Error: string read GetError;
   end;
 
 implementation
@@ -101,6 +103,18 @@ begin
   FUnstage := Unstage;
 end;
 
+function TIndexWorker.GetError: string;
+begin
+  // A failed refresh must not invite a second attempt at a successful write.
+  if FError <> '' then Exit(FError);
+  Result := FailureMessage;
+  if FIndexUpdated and not Success then
+  begin
+    if Result <> '' then Result := LineEnding + Result;
+    Result := 'Git index updated, but the file list could not be refreshed.' + Result;
+  end;
+end;
+
 procedure TIndexWorker.Lookup;
 var
   Args: TStringArray;
@@ -125,10 +139,12 @@ begin
   end;
   FError := 'Could not update Git index for ' + FFile.Path;
   try
-    if RunGit(FRoot, Args, '', Output) then FError := ''
+    FIndexUpdated := RunGit(FRoot, Args, '', Output);
+    if FIndexUpdated then FError := ''
     else if Trim(Output) <> '' then FError := Trim(Output);
   except
-    on E: Exception do FError := E.Message;
+    on E: Exception do
+      if E.Message <> '' then FError := E.Message;
   end;
   inherited Lookup;
 end;
