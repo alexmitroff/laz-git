@@ -26,6 +26,8 @@ type
     FProject: TLazGitProject;
     FStatusTimer: TTimer;
     FStatusWorker: TStatusWorker;
+    FIndexWorker: TIndexWorker;
+    procedure StageButtonClick(Sender: TObject);
     procedure ApplyTheme(Sender: TObject; Restore: Boolean);
     procedure RefreshStatus(Sender: TObject);
     procedure UpdateFiles(Panel: TPanel; const Files: TFileStatuses; Staged: Boolean);
@@ -40,7 +42,7 @@ type
 implementation
 
 uses
-  Controls, SysUtils, LazUTF8, uFileRow, uSettings, uTheme;
+  Controls, Dialogs, SysUtils, LazUTF8, uFileRow, uSettings, uTheme;
 
 {$R *.lfm}
 
@@ -65,6 +67,8 @@ destructor TLazGitProjectFrame.Destroy;
 begin
   if Assigned(GitSettings) then GitSettings.RemoveHandlerAfterWrite(@ApplyTheme);
   if Assigned(FProject) then FProject.Branch.OnCaptionChanged := nil;
+  if Assigned(FIndexWorker) then FIndexWorker.WaitFor;
+  FIndexWorker.Free;
   FStatusWorker.Free;
   inherited Destroy;
 end;
@@ -94,8 +98,37 @@ begin
   UpdateList(ChangedFiles);
 end;
 
-procedure TLazGitProjectFrame.RefreshStatus(Sender: TObject);
+procedure TLazGitProjectFrame.StageButtonClick(Sender: TObject);
+var
+  Row: TLazGitFileRow;
 begin
+  if not Assigned(FProject) or Assigned(FIndexWorker) then Exit;
+  Row := TControl(Sender).Parent as TLazGitFileRow;
+  FIndexWorker := TIndexWorker.Create(FProject.Root, Row.FileStatus,
+    Row.Parent = StagedFiles);
+  StagedFiles.Enabled := False;
+  ChangedFiles.Enabled := False;
+  FIndexWorker.Start;
+  FStatusTimer.Interval := 50;
+end;
+
+procedure TLazGitProjectFrame.RefreshStatus(Sender: TObject);
+var
+  Error: string;
+begin
+  Error := '';
+  if Assigned(FIndexWorker) then
+  begin
+    // Discard any poll started before the index changed.
+    if Assigned(FStatusWorker) and not FStatusWorker.Finished then Exit;
+    FreeAndNil(FStatusWorker);
+    if not FIndexWorker.Finished then Exit;
+    Error := FIndexWorker.Error;
+    FStatusWorker := FIndexWorker;
+    FIndexWorker := nil;
+    StagedFiles.Enabled := True;
+    ChangedFiles.Enabled := True;
+  end;
   if Assigned(FStatusWorker) then
   begin
     if not FStatusWorker.Finished then Exit;
@@ -110,6 +143,7 @@ begin
       FreeAndNil(FStatusWorker);
       FStatusTimer.Interval := 2000;
     end;
+    if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
     Exit;
   end;
   if not Assigned(FProject) or not IsVisible then
@@ -144,13 +178,13 @@ begin
       begin
         Row := TLazGitFileRow.Create(Panel);
         Row.Name := '';
-        if Staged then Row.UseStagedLayout;
+        Row.StageButton.OnClick := @StageButtonClick;
         Row.Align := alTop;
         Row.BorderSpacing.Top := Scale96ToFont(2);
         with Panel.Controls[Index - 1] do Row.Top := Top + Height + 1;
         Row.Parent := Panel;
       end;
-      Row.SetFile(Item.Path, Code);
+      Row.SetFile(Item, Staged);
       Inc(Index);
     end;
     while Panel.ControlCount > Index do Panel.Controls[Panel.ControlCount - 1].Free;

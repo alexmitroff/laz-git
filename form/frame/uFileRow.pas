@@ -5,7 +5,7 @@ unit uFileRow;
 interface
 
 uses
-  Forms, StdCtrls, Buttons, uTheme;
+  Forms, StdCtrls, Buttons, uTheme, uStatus;
 
 type
   TLazGitFileRow = class(TFrame)
@@ -16,9 +16,10 @@ type
     StatusLabel: TLabel;
   private
     FRole: TGitColorRole;
+    FItem: TFileStatus;
   public
-    procedure UseStagedLayout;
-    procedure SetFile(const Path: string; Code: Char);
+    procedure SetFile(const Item: TFileStatus; Staged: Boolean);
+    property FileStatus: TFileStatus read FItem;
     procedure ApplyTheme;
   end;
 
@@ -29,17 +30,26 @@ uses
 
 {$R *.lfm}
 
-procedure TLazGitFileRow.UseStagedLayout;
+procedure TLazGitFileRow.SetFile(const Item: TFileStatus; Staged: Boolean);
+var
+  Code: Char;
 begin
-  ReverseButton.Visible := False;
-  StageButton.Caption := 'U';
-  StageButton.Hint := 'Unstage file';
-end;
-
-procedure TLazGitFileRow.SetFile(const Path: string; Code: Char);
-begin
-  FileLabel.Caption := ExtractFileName(Path);
-  FileLabel.Hint := Path;
+  FItem := Item;
+  FileLabel.Caption := ExtractFileName(Item.Path);
+  FileLabel.Hint := Item.Path;
+  ReverseButton.Visible := not Staged;
+  if Staged then
+  begin
+    StageButton.Caption := 'U';
+    StageButton.Hint := 'Unstage file';
+    Code := Item.IndexCode;
+  end
+  else
+  begin
+    StageButton.Caption := 'S';
+    StageButton.Hint := 'Stage file';
+    Code := Item.WorkTreeCode;
+  end;
   case Code of
     '?': FRole := gcrUntracked;
     'A', 'C': FRole := gcrAdded;

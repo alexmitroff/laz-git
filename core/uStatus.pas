@@ -9,17 +9,17 @@ uses
 
 type
   TFileStatus = record
-    Path: string;
+    Path, OriginalPath: string;
     IndexCode, WorkTreeCode: Char;
   end;
   TFileStatuses = array of TFileStatus;
 
   TStatusWorker = class(TGitWorker)
   private
-    FRoot: string;
     FFiles: TFileStatuses;
     FSuccess: Boolean;
   protected
+    FRoot: string;
     procedure Lookup; override;
   public
     constructor Create(const Root: string);
@@ -27,10 +27,22 @@ type
     property Success: Boolean read FSuccess;
   end;
 
+  TIndexWorker = class(TStatusWorker)
+  private
+    FFile: TFileStatus;
+    FUnstage: Boolean;
+    FError: string;
+  protected
+    procedure Lookup; override;
+  public
+    constructor Create(const Root: string; const Item: TFileStatus; Unstage: Boolean);
+    property Error: string read FError;
+  end;
+
 implementation
 
 uses
-  StrUtils;
+  StrUtils, SysUtils;
 
 constructor TStatusWorker.Create(const Root: string);
 begin
@@ -66,18 +78,59 @@ begin
       if Conflict or (X = '?') then IndexCode := ' ' else IndexCode := X;
       if Conflict then WorkTreeCode := 'U' else WorkTreeCode := Y;
     end;
-    Inc(Count);
     Offset := Stop + 1;
     // With -z the destination comes first, followed by the original path.
     if (X in ['R', 'C']) or (Y in ['R', 'C']) then
     begin
       Stop := PosEx(#0, Output, Offset);
       if Stop = 0 then Exit;
+      FFiles[Count].OriginalPath := Copy(Output, Offset, Stop - Offset);
       Offset := Stop + 1;
     end;
+    Inc(Count);
   end;
   SetLength(FFiles, Count);
   FSuccess := True;
+end;
+
+constructor TIndexWorker.Create(const Root: string; const Item: TFileStatus;
+  Unstage: Boolean);
+begin
+  inherited Create(Root);
+  FFile := Item;
+  FUnstage := Unstage;
+end;
+
+procedure TIndexWorker.Lookup;
+var
+  Args: TStringArray;
+  Output: string;
+  Code: Char;
+begin
+  if FUnstage then
+  begin
+    Args := ['--literal-pathspecs', 'reset', '-q', '--', FFile.Path];
+    Code := FFile.IndexCode;
+  end
+  else
+  begin
+    Args := ['--literal-pathspecs', 'add', '--', FFile.Path];
+    Code := FFile.WorkTreeCode;
+  end;
+  // Only a rename on the selected side changes both paths.
+  if Code = 'R' then
+  begin
+    SetLength(Args, Length(Args) + 1);
+    Args[High(Args)] := FFile.OriginalPath;
+  end;
+  FError := 'Could not update Git index for ' + FFile.Path;
+  try
+    if RunGit(FRoot, Args, '', Output) then FError := ''
+    else if Trim(Output) <> '' then FError := Trim(Output);
+  except
+    on E: Exception do FError := E.Message;
+  end;
+  inherited Lookup;
 end;
 
 end.
