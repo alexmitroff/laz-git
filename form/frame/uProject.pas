@@ -188,6 +188,21 @@ begin
   if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
 end;
 
+// Refresh can move a path to a different row or remove it entirely.
+procedure SaveSelection(Panel: TPanel; Selection: TStringList);
+var
+  I: Integer;
+  Row: TLazGitFileRow;
+begin
+  Selection.CaseSensitive := True;
+  for I := 1 to Panel.ControlCount - 1 do
+  begin
+    Row := Panel.Controls[I] as TLazGitFileRow;
+    if Row.Selected then Selection.Add(Row.FileStatus.Path);
+  end;
+  Selection.Sorted := True;
+end;
+
 procedure TLazGitProjectFrame.UpdateFiles(Panel: TPanel;
   const Files: TFileStatuses; Staged: Boolean);
 var
@@ -195,15 +210,18 @@ var
   Row: TLazGitFileRow;
   Index: Integer;
   Code: Char;
+  Selection: TStringList;
 begin
   // Keep the heading at index zero and reuse rows between refreshes.
   Assert((Panel.ControlCount > 0) and
     ((Staged and (Panel.Controls[0] = StagedHeading)) or
      (not Staged and (Panel.Controls[0] = ChangedHeading))),
     'File list does not match its heading');
-  Index := 1;
+  Selection := TStringList.Create;
   Panel.DisableAutoSizing;
   try
+    SaveSelection(Panel, Selection);
+    Index := 1;
     for Item in Files do
     begin
       if Staged then Code := Item.IndexCode else Code := Item.WorkTreeCode;
@@ -221,10 +239,12 @@ begin
         Row.Parent := Panel;
       end;
       Row.SetFile(Item, Staged);
+      Row.Selected := Selection.IndexOf(Item.Path) >= 0;
       Inc(Index);
     end;
     while Panel.ControlCount > Index do Panel.Controls[Panel.ControlCount - 1].Free;
   finally
+    Selection.Free;
     Panel.EnableAutoSizing;
   end;
 end;

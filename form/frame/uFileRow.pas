@@ -14,13 +14,17 @@ type
     ReverseButton: TSpeedButton;
     StageButton: TSpeedButton;
     StatusLabel: TLabel;
+    procedure RowClick(Sender: TObject);
   private
     FRole: TGitColorRole;
     FItem: TFileStatus;
+    FSelected: Boolean;
+    procedure SetSelected(Value: Boolean);
     procedure CMMouseEnter(var Message: TLMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var Message: TLMessage); message CM_MOUSELEAVE;
     procedure UpdateBackground;
   public
+    property Selected: Boolean read FSelected write SetSelected;
     procedure SetFile(const Item: TFileStatus; Staged: Boolean);
     property FileStatus: TFileStatus read FItem;
     procedure ApplyTheme;
@@ -32,6 +36,18 @@ uses
   Graphics, SysUtils, uIcons, uSettings;
 
 {$R *.lfm}
+
+procedure TLazGitFileRow.RowClick(Sender: TObject);
+begin
+  Selected := not Selected;
+end;
+
+procedure TLazGitFileRow.SetSelected(Value: Boolean);
+begin
+  if FSelected = Value then Exit;
+  FSelected := Value;
+  UpdateBackground;
+end;
 
 procedure TLazGitFileRow.SetFile(const Item: TFileStatus; Staged: Boolean);
 var
@@ -109,7 +125,8 @@ end;
 
 procedure TLazGitFileRow.UpdateBackground;
 begin
-  if MouseInClient then Color := GitSettings.Theme.FileHoverColor
+  if FSelected then Color := GitSettings.Theme.FileSelectionColor
+  else if MouseInClient then Color := GitSettings.Theme.FileHoverColor
   else Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
 end;
 

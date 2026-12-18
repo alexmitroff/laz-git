@@ -1,11 +1,13 @@
 object LazGitFileRow: TLazGitFileRow
   Width = 300
   Height = 24
+  OnClick = RowClick
   object FileLabel: TLabel
     Align = alClient
     AutoSize = False
     Caption = 'file.pas'
     Layout = tlCenter
+    OnClick = RowClick
     ShowAccelChar = False
     ShowHint = True
   end
@@ -53,6 +55,7 @@ object LazGitFileRow: TLazGitFileRow
     AutoSize = False
     Caption = 'M'
     Layout = tlCenter
+    OnClick = RowClick
     ShowHint = True
   end
 end

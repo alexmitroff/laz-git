@@ -26,6 +26,7 @@ type
     function WindowColor(Role: TGitColorRole): TColor;
     function WindowTextColor: TColor;
     function FileHoverColor: TColor;
+    function FileSelectionColor: TColor;
   end;
 
 implementation
@@ -82,6 +83,18 @@ begin
   Background := ColorToRGB(WindowColor(gcrSectionBackground));
   if ColorToGray(Background) < 128 then Result := GetHighLightColor(Background, 18)
   else Result := GetShadowColor(Background, -18);
+end;
+
+function TLazGitTheme.FileSelectionColor: TColor;
+var
+  Background, Accent: TColor;
+begin
+  Background := ColorToRGB(WindowColor(gcrSectionBackground));
+  Accent := ColorToRGB(clHighlight);
+  Result := RGBToColor(
+    (Red(Background) * 3 + Red(Accent)) div 4,
+    (Green(Background) * 3 + Green(Accent)) div 4,
+    (Blue(Background) * 3 + Blue(Accent)) div 4);
 end;
 
 function TLazGitTheme.Resolve(Role: TGitColorRole; Foreground, Background,
