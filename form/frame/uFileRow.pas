@@ -18,11 +18,11 @@ type
   private
     FRole: TGitColorRole;
     FItem: TFileStatus;
-    FSelected: Boolean;
+    FSelected, FStaged: Boolean;
     procedure SetSelected(Value: Boolean);
     procedure CMMouseEnter(var Message: TLMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var Message: TLMessage); message CM_MOUSELEAVE;
-    procedure UpdateBackground;
+    procedure UpdateAppearance;
   public
     property Selected: Boolean read FSelected write SetSelected;
     procedure SetFile(const Item: TFileStatus; Staged: Boolean);
@@ -46,7 +46,7 @@ procedure TLazGitFileRow.SetSelected(Value: Boolean);
 begin
   if FSelected = Value then Exit;
   FSelected := Value;
-  UpdateBackground;
+  UpdateAppearance;
 end;
 
 procedure TLazGitFileRow.SetFile(const Item: TFileStatus; Staged: Boolean);
@@ -79,7 +79,7 @@ begin
   FileLabel.Hint := Item.Path;
   SetAction(OpenButton, IconOpen, 'O');
   SetAction(ReverseButton, IconDiscard, 'R');
-  ReverseButton.Visible := not Staged;
+  FStaged := Staged;
   if Staged then
   begin
     SetAction(StageButton, IconUnstage, 'U');
@@ -114,25 +114,43 @@ end;
 procedure TLazGitFileRow.CMMouseEnter(var Message: TLMessage);
 begin
   inherited;
-  UpdateBackground;
+  UpdateAppearance;
 end;
 
 procedure TLazGitFileRow.CMMouseLeave(var Message: TLMessage);
 begin
   inherited;
-  UpdateBackground;
+  UpdateAppearance;
 end;
 
-procedure TLazGitFileRow.UpdateBackground;
+procedure TLazGitFileRow.UpdateAppearance;
+var
+  ShowActions: Boolean;
 begin
   if FSelected then Color := GitSettings.Theme.FileSelectionColor
   else if MouseInClient then Color := GitSettings.Theme.FileHoverColor
   else Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
+  ShowActions := FSelected or MouseInClient;
+  DisableAlign;
+  try
+    // Hidden buttons retain old coordinates when the row is resized.
+    if ShowActions and not StageButton.Visible then
+    begin
+      StageButton.Left := StatusLabel.Left - StageButton.Width;
+      ReverseButton.Left := StageButton.Left - ReverseButton.Width;
+      OpenButton.Left := ReverseButton.Left - OpenButton.Width;
+    end;
+    OpenButton.Visible := ShowActions;
+    ReverseButton.Visible := ShowActions and not FStaged;
+    StageButton.Visible := ShowActions;
+  finally
+    EnableAlign;
+  end;
 end;
 
 procedure TLazGitFileRow.ApplyTheme;
 begin
-  UpdateBackground;
+  UpdateAppearance;
   OpenButton.Font.Color := GitSettings.Theme.WindowTextColor;
   ReverseButton.Font.Color := OpenButton.Font.Color;
   StageButton.Font.Color := OpenButton.Font.Color;
