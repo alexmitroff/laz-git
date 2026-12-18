@@ -2,14 +2,31 @@ object LazGitFileRowStaged: TLazGitFileRowStaged
   Width = 300
   Height = 24
   OnClick = RowClick
-  object FileLabel: TLabel
+  object NamePanel: TPanel
     Align = alClient
-    AutoSize = False
-    Caption = 'file.pas'
-    Layout = tlCenter
+    BevelOuter = bvNone
+    Caption = ''
+    ParentBackground = False
+    ParentColor = True
     OnClick = RowClick
-    ShowAccelChar = False
-    ShowHint = True
+    object FileLabel: TLabel
+      Align = alLeft
+      Caption = 'file.pas'
+      Layout = tlCenter
+      OnClick = RowClick
+      ShowAccelChar = False
+      ShowHint = True
+    end
+    object DirectoryLabel: TLabel
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 8
+      Caption = 'src/forms'
+      Layout = tlCenter
+      OnClick = RowClick
+      ShowAccelChar = False
+      ShowHint = True
+    end
   end
   object OpenButton: TSpeedButton
     Left = 228

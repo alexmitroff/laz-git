@@ -5,11 +5,13 @@ unit uFileRow;
 interface
 
 uses
-  Forms, StdCtrls, Buttons, LMessages, uTheme, uStatus;
+  Forms, ExtCtrls, StdCtrls, Buttons, LMessages, uTheme, uStatus;
 
 type
   TLazGitFileRow = class abstract(TFrame)
+    NamePanel: TPanel;
     FileLabel: TLabel;
+    DirectoryLabel: TLabel;
     OpenButton: TSpeedButton;
     IndexButton: TSpeedButton;
     StatusLabel: TLabel;
@@ -72,6 +74,7 @@ end;
 procedure TLazGitFileRow.SetHeading;
 begin
   FHeading := True;
+  DirectoryLabel.Visible := False;
   StatusLabel.Constraints.MinWidth := StatusLabel.Width;
   StatusLabel.AutoSize := True;
   SetCount(0);
@@ -115,6 +118,9 @@ begin
   end;
   if (Code in ['R', 'C']) and (Item.OriginalPath <> '') then
     FileLabel.Hint := Item.OriginalPath + ' → ' + Item.Path;
+  DirectoryLabel.Caption := ExtractFileDir(Item.Path);
+  DirectoryLabel.Visible := DirectoryLabel.Caption <> '';
+  DirectoryLabel.Hint := FileLabel.Hint;
   if Code = 'D' then FileLabel.Font.Style := FileLabel.Font.Style + [fsStrikeOut]
   else FileLabel.Font.Style := FileLabel.Font.Style - [fsStrikeOut];
   ApplyTheme;
@@ -164,6 +170,7 @@ procedure TLazGitFileRow.ApplyTheme;
 begin
   UpdateAppearance;
   SetActions;
+  DirectoryLabel.Font.Color := GitSettings.Theme.DirectoryTextColor;
   if FHeading then FileLabel.Font.Color := OpenButton.Font.Color
   else FileLabel.Font.Color := GitSettings.Theme.WindowColor(FRole);
   StatusLabel.Font.Color := FileLabel.Font.Color;

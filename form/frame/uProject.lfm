@@ -118,10 +118,15 @@ object LazGitProjectFrame: TLazGitProjectFrame
       TabOrder = 2
       inline StagedHeading: TLazGitFileRowStaged
         Align = alTop
-        inherited FileLabel: TLabel
-          Caption = 'Staged Files'
-          Font.Style = [fsBold]
-          ParentFont = False
+        inherited NamePanel: TPanel
+          inherited FileLabel: TLabel
+            Caption = 'Staged Files'
+            Font.Style = [fsBold]
+            ParentFont = False
+          end
+          inherited DirectoryLabel: TLabel
+            Visible = False
+          end
         end
         inherited StatusLabel: TLabel
           Caption = '0'
@@ -139,10 +144,15 @@ object LazGitProjectFrame: TLazGitProjectFrame
       TabOrder = 3
       inline ChangedHeading: TLazGitFileRowUnstaged
         Align = alTop
-        inherited FileLabel: TLabel
-          Caption = 'Changed Files'
-          Font.Style = [fsBold]
-          ParentFont = False
+        inherited NamePanel: TPanel
+          inherited FileLabel: TLabel
+            Caption = 'Changed Files'
+            Font.Style = [fsBold]
+            ParentFont = False
+          end
+          inherited DirectoryLabel: TLabel
+            Visible = False
+          end
         end
         inherited StatusLabel: TLabel
           Caption = '0'

@@ -26,6 +26,7 @@ type
     function WindowColor(Role: TGitColorRole): TColor;
     function WindowTextColor: TColor;
     function FileHoverColor: TColor;
+    function DirectoryTextColor: TColor;
     function FileSelectionColor: TColor;
   end;
 
@@ -85,16 +86,24 @@ begin
   else Result := GetShadowColor(Background, -18);
 end;
 
-function TLazGitTheme.FileSelectionColor: TColor;
-var
-  Background, Accent: TColor;
+function BlendQuarter(Base, Tint: TColor): TColor;
 begin
-  Background := ColorToRGB(WindowColor(gcrSectionBackground));
-  Accent := ColorToRGB(clHighlight);
+  Base := ColorToRGB(Base);
+  Tint := ColorToRGB(Tint);
   Result := RGBToColor(
-    (Red(Background) * 3 + Red(Accent)) div 4,
-    (Green(Background) * 3 + Green(Accent)) div 4,
-    (Blue(Background) * 3 + Blue(Accent)) div 4);
+    (Red(Base) * 3 + Red(Tint)) div 4,
+    (Green(Base) * 3 + Green(Tint)) div 4,
+    (Blue(Base) * 3 + Blue(Tint)) div 4);
+end;
+
+function TLazGitTheme.DirectoryTextColor: TColor;
+begin
+  Result := BlendQuarter(WindowTextColor, WindowColor(gcrSectionBackground));
+end;
+
+function TLazGitTheme.FileSelectionColor: TColor;
+begin
+  Result := BlendQuarter(WindowColor(gcrSectionBackground), clHighlight);
 end;
 
 function TLazGitTheme.Resolve(Role: TGitColorRole; Foreground, Background,
