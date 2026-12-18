@@ -1,0 +1,97 @@
+object LazGitDiffPreview: TLazGitDiffPreview
+  Width = 800
+  Height = 500
+  Align = alClient
+  Visible = False
+  object Toolbar: TPanel
+    Align = alTop
+    Height = 32
+    BevelOuter = bvNone
+    Caption = ''
+    object Title: TLabel
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 8
+      Caption = 'Git diff'
+      Layout = tlCenter
+      ShowAccelChar = False
+      ShowHint = True
+    end
+    object PreviousButton: TSpeedButton
+      Left = 704
+      Width = 32
+      Align = alRight
+      Caption = '↑'
+      Cursor = crHandPoint
+      Flat = True
+      Hint = 'Previous change'
+      ShowHint = True
+      OnClick = Navigate
+    end
+    object NextButton: TSpeedButton
+      Left = 736
+      Width = 32
+      Align = alRight
+      Caption = '↓'
+      Cursor = crHandPoint
+      Flat = True
+      Hint = 'Next change'
+      ShowHint = True
+      OnClick = Navigate
+    end
+    object CloseButton: TSpeedButton
+      Left = 768
+      Width = 32
+      Align = alRight
+      Caption = '×'
+      Cursor = crHandPoint
+      Flat = True
+      Hint = 'Close diff (Esc)'
+      ShowHint = True
+      OnClick = Dismiss
+    end
+  end
+  object OldPanel: TPanel
+    Width = 398
+    Align = alLeft
+    BevelOuter = bvNone
+    Caption = ''
+    object OldTitle: TLabel
+      Align = alTop
+      BorderSpacing.Around = 6
+      Caption = 'HEAD'
+    end
+    object OldEdit: TSynEdit
+      Top = 30
+      Align = alClient
+      ReadOnly = True
+    end
+  end
+  object Divider: TSplitter
+    Left = 398
+    Width = 4
+    Align = alLeft
+    OnMoved = DividerMoved
+  end
+  object NewPanel: TPanel
+    Left = 402
+    Align = alClient
+    BevelOuter = bvNone
+    Caption = ''
+    object NewTitle: TLabel
+      Align = alTop
+      BorderSpacing.Around = 6
+      Caption = 'Working tree'
+    end
+    object NewEdit: TSynEdit
+      Top = 30
+      Align = alClient
+      ReadOnly = True
+    end
+  end
+  object Completion: TTimer
+    Enabled = False
+    Interval = 25
+    OnTimer = CheckResult
+  end
+end

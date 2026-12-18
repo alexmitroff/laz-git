@@ -28,6 +28,7 @@ type
     function FileHoverColor: TColor;
     function DirectoryTextColor: TColor;
     function FileSelectionColor: TColor;
+    function DiffBackground(Role: TGitColorRole; Foreground, Background: TColor): TColor;
   end;
 
 implementation
@@ -104,6 +105,12 @@ end;
 function TLazGitTheme.FileSelectionColor: TColor;
 begin
   Result := BlendQuarter(WindowColor(gcrSectionBackground), clHighlight);
+end;
+
+function TLazGitTheme.DiffBackground(Role: TGitColorRole; Foreground, Background: TColor): TColor;
+begin
+  if Background = clDefault then Background := clWindow;
+  Result := BlendQuarter(Background, EditorColor(Role, Foreground, Background));
 end;
 
 function TLazGitTheme.Resolve(Role: TGitColorRole; Foreground, Background,

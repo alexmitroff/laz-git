@@ -15,15 +15,18 @@ type
   private
     FHeading: TLazGitFileRow;
     FStaged: Boolean;
+    FRoot: string;
     FOnIndex: TIndexAction;
     FOnOpen: TOpenAction;
+    procedure RowSelected(Sender: TObject);
     procedure BindActions(Row: TLazGitFileRow);
     procedure ActionClick(Sender: TObject);
     procedure SaveSelection(Selection: TStringList);
     function AddRow: TLazGitFileRow;
   public
     property Heading: TLazGitFileRow read FHeading;
-    procedure Configure(AHeading: TLazGitFileRow; OnIndex: TIndexAction; OnOpen: TOpenAction);
+    procedure Configure(const Root: string; AHeading: TLazGitFileRow;
+      OnIndex: TIndexAction; OnOpen: TOpenAction);
     procedure UpdateFiles(const Files: TFileStatuses);
     procedure ApplyTheme;
   end;
@@ -31,24 +34,33 @@ type
 implementation
 
 uses
-  Controls, uSettings, uTheme, uFileRowStaged;
+  Controls, uSettings, uTheme, uFileRowStaged, uDiffPreview;
 
 type
   TFileRowClass = class of TLazGitFileRow;
 
 {$R *.lfm}
 
-procedure TLazGitFileList.Configure(AHeading: TLazGitFileRow;
+procedure TLazGitFileList.Configure(const Root: string; AHeading: TLazGitFileRow;
   OnIndex: TIndexAction; OnOpen: TOpenAction);
 begin
   Assert(Assigned(AHeading) and (AHeading.Parent = Self));
   FHeading := AHeading;
+  FRoot := Root;
   FStaged := Heading is TLazGitFileRowStaged;
   FOnIndex := OnIndex;
   FOnOpen := OnOpen;
   Heading.SetHeading;
   BindActions(Heading);
   Visible := not FStaged;
+end;
+
+procedure TLazGitFileList.RowSelected(Sender: TObject);
+var
+  Row: TLazGitFileRow;
+begin
+  Row := Sender as TLazGitFileRow;
+  PreviewFile(FRoot, Row.FileStatus, FStaged, Row.Selected);
 end;
 
 procedure TLazGitFileList.BindActions(Row: TLazGitFileRow);
@@ -112,6 +124,7 @@ begin
   Previous := Controls[ControlCount - 1];
   Result := TFileRowClass(Heading.ClassType).Create(Self);
   Result.Name := '';
+  Result.OnSelection := @RowSelected;
   BindActions(Result);
   Result.Align := alTop;
   Result.BorderSpacing.Top := Scale96ToFont(2);

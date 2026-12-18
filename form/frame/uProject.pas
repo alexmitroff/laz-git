@@ -79,8 +79,8 @@ begin
   FProject.Branch.OnCaptionChanged := @UpdateBranch;
   UpdateBranch(nil);
   MessageBox.Text := FProject.CommitMessage;
-  StagedFiles.Configure(StagedHeading, @UpdateIndex, @OpenFiles);
-  ChangedFiles.Configure(ChangedHeading, @UpdateIndex, @OpenFiles);
+  StagedFiles.Configure(Project.Root, StagedHeading, @UpdateIndex, @OpenFiles);
+  ChangedFiles.Configure(Project.Root, ChangedHeading, @UpdateIndex, @OpenFiles);
   ApplyTheme(nil, False);
   GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   AutoSize := True;

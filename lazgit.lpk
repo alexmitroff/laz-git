@@ -121,6 +121,18 @@
         <UnitName Value="uGutter"/>
       </Item>
       <Item>
+        <Filename Value="source_editor/uComparison.pas"/>
+        <UnitName Value="uComparison"/>
+      </Item>
+      <Item>
+        <Filename Value="source_editor/uDiffPreview.pas"/>
+        <UnitName Value="uDiffPreview"/>
+      </Item>
+      <Item>
+        <Filename Value="source_editor/uDiffPreview.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
         <Filename Value="source_editor/uDiff.pas"/>
         <UnitName Value="uDiff"/>
       </Item>

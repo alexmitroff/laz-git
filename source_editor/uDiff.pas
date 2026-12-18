@@ -24,6 +24,8 @@ type
     property Changes: TGutterChanges read FChanges;
   end;
 
+function ReadRange(const Value: string; out First, Count: Integer): Boolean;
+
 implementation
 
 uses

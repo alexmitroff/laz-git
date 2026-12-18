@@ -16,6 +16,7 @@ type
   TLinuxGitFiles = class
   public
     class function CreateTempFile(out FileName: string): THandle; static;
+    class function ReadSnapshot(const Path: string; Limit: Integer): string; static;
   end;
 
   TLinuxGitProcess = class
@@ -101,6 +102,34 @@ begin
       fpClose(FD);
   finally
     UnloadLibrary(FontConfig);
+  end;
+end;
+
+class function TLinuxGitFiles.ReadSnapshot(const Path: string; Limit: Integer): string;
+var
+  FD: cint;
+  Info: Stat;
+  Count, Offset: SizeInt;
+begin
+  // A file may have been replaced by a pipe or a symlink since git status.
+  FD := fpOpen(PChar(Path), O_RDONLY or O_NONBLOCK or O_NOFOLLOW or O_CLOEXEC);
+  if FD < 0 then raise EInOutError.Create('Cannot open working tree file');
+  try
+    Info := Default(Stat);
+    if (fpFStat(FD, Info) <> 0) or not FPS_ISREG(Info.st_mode) then
+      raise EInOutError.Create('Only regular files can be compared');
+    if Info.st_size > Limit then raise EInOutError.Create('File too large for diff preview');
+    Result := '';
+    SetLength(Result, Info.st_size);
+    Offset := 0;
+    while Offset < Length(Result) do
+    begin
+      Count := fpRead(FD, Result[Offset + 1], Length(Result) - Offset);
+      if Count <= 0 then raise EInOutError.Create('Cannot read working tree file');
+      Inc(Offset, Count);
+    end;
+  finally
+    fpClose(FD);
   end;
 end;
 

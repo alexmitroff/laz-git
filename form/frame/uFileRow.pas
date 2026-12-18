@@ -5,7 +5,7 @@ unit uFileRow;
 interface
 
 uses
-  Forms, ExtCtrls, StdCtrls, Buttons, LMessages, uTheme, uStatus;
+  Classes, Forms, ExtCtrls, StdCtrls, Buttons, LMessages, uTheme, uStatus;
 
 type
   TLazGitFileRow = class abstract(TFrame)
@@ -20,6 +20,7 @@ type
     FRole: TGitColorRole;
     FItem: TFileStatus;
     FSelected, FHeading: Boolean;
+    FOnSelection: TNotifyEvent;
     procedure SetSelected(Value: Boolean);
     procedure CMMouseEnter(var Message: TLMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var Message: TLMessage); message CM_MOUSELEAVE;
@@ -30,6 +31,7 @@ type
     procedure SetActions; virtual;
   public
     property Selected: Boolean read FSelected write SetSelected;
+    property OnSelection: TNotifyEvent read FOnSelection write FOnSelection;
     function StatusCode(const Item: TFileStatus): Char; virtual; abstract;
     procedure SetHeading;
     procedure SetCount(Count: Integer);
@@ -45,7 +47,9 @@ uses
 
 procedure TLazGitFileRow.RowClick(Sender: TObject);
 begin
-  if not FHeading then Selected := not Selected;
+  if FHeading then Exit;
+  Selected := not Selected;
+  if Assigned(FOnSelection) then FOnSelection(Self);
 end;
 
 procedure TLazGitFileRow.SetSelected(Value: Boolean);

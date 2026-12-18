@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -Fusource_editor -FU"$tmp" -FE"$tmp" tests/comparison.pas
+cd "$tmp"
+export TMPDIR="$tmp"
+git init -q
+file='sub/π [1].pas'
+mkdir sub
+printf 'one\ntwo\nthree\nfour\n' > "$file"
+git add "$file"
+git -c user.name=test -c user.email=test@example.org commit -qm base
+printf 'zero\none\nTWO\nthree\n' > "$file"
+git add "$file"
+printf 'zero\r\none\r\nlocal\r\nthree\r\n' > "$file"
+
+check() {
+  local expected=$1 actual
+  shift
+  actual=$(./comparison "$@")
+  if [[ $actual != "$expected" ]]; then
+    printf 'Expected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
+    exit 1
+  fi
+}
+
+check $'*|1:zero\n=1:one|2:one\n*2:two|3:TWO\n=3:three|4:three\n*4:four|' staged "$file" MM
+check $'=1:zero|1:zero\n=2:one|2:one\n*3:TWO|3:local\n=4:three|4:three' changed "$file" MM
+check $'*1:zero|1:unsaved\n*2:one|\n*3:TWO|\n*4:three|' changed "$file" MM '' unsaved
+check $'*1:zero|\n*2:one|\n*3:TWO|\n*4:three|' changed "$file" MM '' ''
+git restore --staged --worktree -- "$file"
+git mv "$file" renamed
+check $'=1:one|1:one\n=2:two|2:two\n=3:three|3:three\n=4:four|4:four' staged renamed 'R ' "$file"
+rm renamed
+check $'*1:one|\n*2:two|\n*3:three|\n*4:four|' changed renamed RD "$file"
+printf 'new\n' > new
+check '*|1:new' changed new ' ?'
+git add new
+check '*|1:new' staged new 'A '
+printf 'x\0y' > binary
+if ./comparison changed binary ' ?' 2>error; then exit 1; fi
+grep -q 'Binary file' error
