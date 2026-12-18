@@ -1,0 +1,49 @@
+object LazGitFileRowStaged: TLazGitFileRowStaged
+  Width = 300
+  Height = 24
+  OnClick = RowClick
+  object FileLabel: TLabel
+    Align = alClient
+    AutoSize = False
+    Caption = 'file.pas'
+    Layout = tlCenter
+    OnClick = RowClick
+    ShowAccelChar = False
+    ShowHint = True
+  end
+  object OpenButton: TSpeedButton
+    Left = 228
+    Width = 24
+    Align = alRight
+    BorderSpacing.Left = 2
+    Caption = 'O'
+    Cursor = crHandPoint
+    Flat = True
+    Transparent = True
+    Hint = 'Open in source editor'
+    ShowHint = True
+  end
+  object IndexButton: TSpeedButton
+    Left = 254
+    Width = 24
+    Align = alRight
+    BorderSpacing.Left = 2
+    Caption = 'U'
+    Cursor = crHandPoint
+    Flat = True
+    Transparent = True
+    Hint = 'Unstage file'
+    ShowHint = True
+  end
+  object StatusLabel: TLabel
+    Left = 278
+    Width = 22
+    Align = alRight
+    Alignment = taCenter
+    AutoSize = False
+    Caption = 'M'
+    Layout = tlCenter
+    OnClick = RowClick
+    ShowHint = True
+  end
+end

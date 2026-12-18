@@ -3,17 +3,4 @@ object LazGitFileList: TLazGitFileList
   Height = 24
   AutoSize = True
   ParentBackground = False
-  inline Heading: TLazGitFileRow
-    Align = alTop
-    inherited FileLabel: TLabel
-      Caption = 'Changed Files'
-      Font.Style = [fsBold]
-      ParentFont = False
-    end
-    inherited StatusLabel: TLabel
-      Caption = '0'
-      Font.Style = [fsBold]
-      ParentFont = False
-    end
-  end
 end

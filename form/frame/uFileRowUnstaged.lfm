@@ -1,4 +1,4 @@
-object LazGitFileRow: TLazGitFileRow
+object LazGitFileRowUnstaged: TLazGitFileRowUnstaged
   Width = 300
   Height = 24
   OnClick = RowClick
@@ -35,7 +35,7 @@ object LazGitFileRow: TLazGitFileRow
     Hint = 'Reverse all changes'
     ShowHint = True
   end
-  object StageButton: TSpeedButton
+  object IndexButton: TSpeedButton
     Left = 254
     Width = 24
     Align = alRight

@@ -11,15 +11,16 @@ type
   TIndexAction = procedure(const Targets: TFileStatuses; Unstage: Boolean) of object;
 
   TLazGitFileList = class(TFrame)
-    Heading: TLazGitFileRow;
   private
+    FHeading: TLazGitFileRow;
     FStaged: Boolean;
     FOnAction: TIndexAction;
     procedure StageButtonClick(Sender: TObject);
     procedure SaveSelection(Selection: TStringList);
     function AddRow: TLazGitFileRow;
   public
-    procedure Configure(Staged: Boolean; OnAction: TIndexAction);
+    property Heading: TLazGitFileRow read FHeading;
+    procedure Configure(AHeading: TLazGitFileRow; OnAction: TIndexAction);
     procedure UpdateFiles(const Files: TFileStatuses);
     procedure ApplyTheme;
   end;
@@ -27,17 +28,22 @@ type
 implementation
 
 uses
-  Controls, uSettings, uTheme;
+  Controls, uSettings, uTheme, uFileRowStaged;
+
+type
+  TFileRowClass = class of TLazGitFileRow;
 
 {$R *.lfm}
 
-procedure TLazGitFileList.Configure(Staged: Boolean; OnAction: TIndexAction);
+procedure TLazGitFileList.Configure(AHeading: TLazGitFileRow; OnAction: TIndexAction);
 begin
-  FStaged := Staged;
+  Assert(Assigned(AHeading) and (AHeading.Parent = Self));
+  FHeading := AHeading;
+  FStaged := Heading is TLazGitFileRowStaged;
   FOnAction := OnAction;
-  Heading.SetHeading(Staged);
-  Heading.StageButton.OnClick := @StageButtonClick;
-  Visible := not Staged;
+  Heading.SetHeading;
+  Heading.IndexButton.OnClick := @StageButtonClick;
+  Visible := not FStaged;
 end;
 
 procedure TLazGitFileList.ApplyTheme;
@@ -91,9 +97,9 @@ var
   Previous: TControl;
 begin
   Previous := Controls[ControlCount - 1];
-  Result := TLazGitFileRow.Create(Self);
+  Result := TFileRowClass(Heading.ClassType).Create(Self);
   Result.Name := '';
-  Result.StageButton.OnClick := @StageButtonClick;
+  Result.IndexButton.OnClick := @StageButtonClick;
   Result.Align := alTop;
   Result.BorderSpacing.Top := Scale96ToFont(2);
   Result.Top := Previous.Top + Previous.Height + 1;
@@ -105,7 +111,6 @@ var
   Item: TFileStatus;
   Row: TLazGitFileRow;
   Index: Integer;
-  Code: Char;
   Selection: TStringList;
 begin
   // Keep the heading at index zero and reuse rows between refreshes.
@@ -117,11 +122,10 @@ begin
     Index := 1;
     for Item in Files do
     begin
-      if FStaged then Code := Item.IndexCode else Code := Item.WorkTreeCode;
-      if Code = ' ' then Continue;
+      if Heading.StatusCode(Item) = ' ' then Continue;
       if Index < ControlCount then Row := Controls[Index] as TLazGitFileRow
       else Row := AddRow;
-      Row.SetFile(Item, FStaged);
+      Row.SetFile(Item);
       Row.Selected := Selection.IndexOf(Item.Path) >= 0;
       Inc(Index);
     end;

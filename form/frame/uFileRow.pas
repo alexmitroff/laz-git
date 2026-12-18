@@ -8,27 +8,30 @@ uses
   Forms, StdCtrls, Buttons, LMessages, uTheme, uStatus;
 
 type
-  TLazGitFileRow = class(TFrame)
+  TLazGitFileRow = class abstract(TFrame)
     FileLabel: TLabel;
     OpenButton: TSpeedButton;
-    ReverseButton: TSpeedButton;
-    StageButton: TSpeedButton;
+    IndexButton: TSpeedButton;
     StatusLabel: TLabel;
     procedure RowClick(Sender: TObject);
   private
     FRole: TGitColorRole;
     FItem: TFileStatus;
-    FSelected, FStaged, FHeading: Boolean;
-    procedure SetActions(Staged: Boolean);
+    FSelected, FHeading: Boolean;
     procedure SetSelected(Value: Boolean);
     procedure CMMouseEnter(var Message: TLMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var Message: TLMessage); message CM_MOUSELEAVE;
     procedure UpdateAppearance;
+  protected
+    property IsHeading: Boolean read FHeading;
+    procedure StyleButton(Button: TSpeedButton; const Icon: string);
+    procedure SetActions; virtual;
   public
     property Selected: Boolean read FSelected write SetSelected;
-    procedure SetHeading(Staged: Boolean);
+    function StatusCode(const Item: TFileStatus): Char; virtual; abstract;
+    procedure SetHeading;
     procedure SetCount(Count: Integer);
-    procedure SetFile(const Item: TFileStatus; Staged: Boolean);
+    procedure SetFile(const Item: TFileStatus);
     property FileStatus: TFileStatus read FItem;
     procedure ApplyTheme;
   end;
@@ -37,8 +40,6 @@ implementation
 
 uses
   Graphics, SysUtils, uIcons, uSettings;
-
-{$R *.lfm}
 
 procedure TLazGitFileRow.RowClick(Sender: TObject);
 begin
@@ -52,53 +53,25 @@ begin
   UpdateAppearance;
 end;
 
-procedure TLazGitFileRow.SetActions(Staged: Boolean);
-
-  procedure SetAction(Button: TSpeedButton; const Icon, Fallback: string);
-  begin
-    if IconsAvailable then
-    begin
-      Button.Font.Name := IconFont;
-      // Child alignment can be deferred until the project panel finishes sizing.
-      Button.Font.Height := -(Height * 2 div 3);
-      Button.Caption := Icon;
-    end
-    else
-      Button.Caption := Fallback;
-  end;
-
+procedure TLazGitFileRow.StyleButton(Button: TSpeedButton; const Icon: string);
 begin
-  FStaged := Staged;
-  SetAction(OpenButton, IconOpen, 'O');
-  SetAction(ReverseButton, IconDiscard, 'R');
-  if Staged then
-  begin
-    SetAction(StageButton, IconUnstage, 'U');
-    StageButton.Hint := 'Unstage file';
-  end
-  else
-  begin
-    SetAction(StageButton, IconStage, 'S');
-    StageButton.Hint := 'Stage file';
-  end;
+  Button.Font.Color := GitSettings.Theme.WindowTextColor;
+  if not IconsAvailable then Exit;
+  Button.Font.Name := IconFont;
+  // Child alignment can be deferred until the project panel finishes sizing.
+  Button.Font.Height := -(Height * 2 div 3);
+  Button.Caption := Icon;
 end;
 
-procedure TLazGitFileRow.SetHeading(Staged: Boolean);
+procedure TLazGitFileRow.SetActions;
+begin
+  StyleButton(OpenButton, IconOpen);
+  if IsHeading then OpenButton.Hint := 'Open all files';
+end;
+
+procedure TLazGitFileRow.SetHeading;
 begin
   FHeading := True;
-  SetActions(Staged);
-  FileLabel.Font.Style := [fsBold];
-  OpenButton.Hint := 'Open all files';
-  if Staged then
-  begin
-    FileLabel.Caption := 'Staged Files';
-    StageButton.Hint := 'Unstage all files';
-  end
-  else
-  begin
-    FileLabel.Caption := 'Changed Files';
-    StageButton.Hint := 'Stage all files';
-  end;
   StatusLabel.Constraints.MinWidth := StatusLabel.Width;
   StatusLabel.AutoSize := True;
   SetCount(0);
@@ -109,11 +82,11 @@ procedure TLazGitFileRow.SetCount(Count: Integer);
 begin
   Assert(FHeading and (Count >= 0));
   StatusLabel.Caption := IntToStr(Count);
-  StageButton.Enabled := Count > 0;
+  IndexButton.Enabled := Count > 0;
   UpdateAppearance;
 end;
 
-procedure TLazGitFileRow.SetFile(const Item: TFileStatus; Staged: Boolean);
+procedure TLazGitFileRow.SetFile(const Item: TFileStatus);
 var
   Code: Char;
 
@@ -128,8 +101,7 @@ begin
   FItem := Item;
   FileLabel.Caption := ExtractFileName(Item.Path);
   FileLabel.Hint := Item.Path;
-  SetActions(Staged);
-  if Staged then Code := Item.IndexCode else Code := Item.WorkTreeCode;
+  Code := StatusCode(Item);
   case Code of
     '?': SetStatus(gcrUntracked, 'U', 'Untracked');
     'A': SetStatus(gcrAdded, 'A', 'Added');
@@ -164,23 +136,25 @@ end;
 procedure TLazGitFileRow.UpdateAppearance;
 var
   ShowActions: Boolean;
+  I, RightEdge: Integer;
+  Button: TSpeedButton;
 begin
   if FSelected then Color := GitSettings.Theme.FileSelectionColor
   else if MouseInClient then Color := GitSettings.Theme.FileHoverColor
   else Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
-  ShowActions := (FSelected or MouseInClient) and (not FHeading or StageButton.Enabled);
+  ShowActions := (FSelected or MouseInClient) and (not FHeading or IndexButton.Enabled);
   DisableAlign;
   try
     // Hidden buttons retain old coordinates when the row is resized.
-    if ShowActions and not StageButton.Visible then
+    RightEdge := StatusLabel.Left;
+    for I := ControlCount - 1 downto 0 do
     begin
-      StageButton.Left := StatusLabel.Left - StageButton.Width;
-      ReverseButton.Left := StageButton.Left - ReverseButton.Width;
-      OpenButton.Left := ReverseButton.Left - OpenButton.Width;
+      if not (Controls[I] is TSpeedButton) then Continue;
+      Button := TSpeedButton(Controls[I]);
+      Dec(RightEdge, Button.Width);
+      if ShowActions and not Button.Visible then Button.Left := RightEdge;
+      Button.Visible := ShowActions;
     end;
-    OpenButton.Visible := ShowActions;
-    ReverseButton.Visible := ShowActions and not FStaged;
-    StageButton.Visible := ShowActions;
   finally
     EnableAlign;
   end;
@@ -189,9 +163,7 @@ end;
 procedure TLazGitFileRow.ApplyTheme;
 begin
   UpdateAppearance;
-  OpenButton.Font.Color := GitSettings.Theme.WindowTextColor;
-  ReverseButton.Font.Color := OpenButton.Font.Color;
-  StageButton.Font.Color := OpenButton.Font.Color;
+  SetActions;
   if FHeading then FileLabel.Font.Color := OpenButton.Font.Color
   else FileLabel.Font.Color := GitSettings.Theme.WindowColor(FRole);
   StatusLabel.Font.Color := FileLabel.Font.Color;

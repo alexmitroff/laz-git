@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, Forms, ExtCtrls, StdCtrls, Buttons, Menus, uMessage, uProjects, uStatus,
-  uFileList;
+  uFileList, uFileRowStaged, uFileRowUnstaged;
 
 type
   TLazGitProjectFrame = class(TFrame)
@@ -25,7 +25,9 @@ type
     MessageBox: TLazGitMessage;
     CommitButton: TButton;
     StagedFiles: TLazGitFileList;
+    StagedHeading: TLazGitFileRowStaged;
     ChangedFiles: TLazGitFileList;
+    ChangedHeading: TLazGitFileRowUnstaged;
     procedure BranchMenuButtonClick(Sender: TObject);
     procedure CommitButtonClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
@@ -76,8 +78,8 @@ begin
   FProject.Branch.OnCaptionChanged := @UpdateBranch;
   UpdateBranch(nil);
   MessageBox.Text := FProject.CommitMessage;
-  StagedFiles.Configure(True, @UpdateIndex);
-  ChangedFiles.Configure(False, @UpdateIndex);
+  StagedFiles.Configure(StagedHeading, @UpdateIndex);
+  ChangedFiles.Configure(ChangedHeading, @UpdateIndex);
   ApplyTheme(nil, False);
   GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   AutoSize := True;

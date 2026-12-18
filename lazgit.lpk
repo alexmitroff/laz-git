@@ -53,7 +53,19 @@
         <UnitName Value="uFileRow"/>
       </Item>
       <Item>
-        <Filename Value="form/frame/uFileRow.lfm"/>
+        <Filename Value="form/frame/uFileRowStaged.pas"/>
+        <UnitName Value="uFileRowStaged"/>
+      </Item>
+      <Item>
+        <Filename Value="form/frame/uFileRowStaged.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
+        <Filename Value="form/frame/uFileRowUnstaged.pas"/>
+        <UnitName Value="uFileRowUnstaged"/>
+      </Item>
+      <Item>
+        <Filename Value="form/frame/uFileRowUnstaged.lfm"/>
         <Type Value="LFM"/>
       </Item>
       <Item>

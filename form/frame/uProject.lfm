@@ -116,9 +116,17 @@ object LazGitProjectFrame: TLazGitProjectFrame
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 8
       TabOrder = 2
-      inherited Heading: TLazGitFileRow
+      inline StagedHeading: TLazGitFileRowStaged
+        Align = alTop
         inherited FileLabel: TLabel
           Caption = 'Staged Files'
+          Font.Style = [fsBold]
+          ParentFont = False
+        end
+        inherited StatusLabel: TLabel
+          Caption = '0'
+          Font.Style = [fsBold]
+          ParentFont = False
         end
       end
     end
@@ -129,6 +137,19 @@ object LazGitProjectFrame: TLazGitProjectFrame
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 8
       TabOrder = 3
+      inline ChangedHeading: TLazGitFileRowUnstaged
+        Align = alTop
+        inherited FileLabel: TLabel
+          Caption = 'Changed Files'
+          Font.Style = [fsBold]
+          ParentFont = False
+        end
+        inherited StatusLabel: TLabel
+          Caption = '0'
+          Font.Style = [fsBold]
+          ParentFont = False
+        end
+      end
     end
   end
   object BranchMenu: TPopupMenu
