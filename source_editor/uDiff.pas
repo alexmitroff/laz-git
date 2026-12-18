@@ -9,7 +9,7 @@ uses
 
 type
   // Lines are one-based. A deletion after line zero precedes the first line.
-  TGutterChange = (gcAdded, gcUntracked, gcModified, gcDeletedAfter);
+  TGutterChange = (gcAdded, gcUntracked, gcModified, gcDeletedAfter, gcDeletedLine);
   TGutterChanges = array of set of TGutterChange;
 
   TDiffWorker = class(TGitWorker)

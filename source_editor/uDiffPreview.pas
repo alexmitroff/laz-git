@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, Controls, Forms, ExtCtrls, StdCtrls, Buttons, SynEdit, SynEditTypes,
-  SynEditMiscClasses, SynGutterLineNumber, uComparison, uStatus;
+  SynEditMiscClasses, uComparison, uStatus;
 
 type
   TLazGitDiffPreview = class(TFrame)
@@ -27,13 +27,11 @@ type
     FPending, FScrolling: Boolean;
     FSplit: Double;
     FChange: Integer;
-    FOldNumbers: TSynGutterLineNumber;
     procedure SetupEditor(Edit: TSynEdit);
     procedure Start;
     procedure Display;
+    procedure UpdateOverviews;
     procedure Scroll(Sender: TObject; Changes: TSynStatusChanges);
-    procedure LineNumber(Sender: TSynGutterLineNumber; Line: Integer;
-      out AText: string; const Info: TSynEditGutterLineInfo);
     procedure KeyPressed(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure FocusChanged(Sender: TObject; LastControl: TControl);
     procedure FocusPreview(Data: PtrInt);
@@ -52,7 +50,7 @@ implementation
 uses
   SysUtils, Math, Graphics, LCLType, SrcEditorIntf, EditorSyntaxHighlighterDef,
   SynEditHighlighter, SynEditMarkup, LazIDEIntf, ProjectIntf, Dialogs, uSettings,
-  uTheme, uWorkerResult;
+  SynGutterLineNumber, SynGutterLineOverview, uDiff, uGutter, uTheme, uWorkerResult;
 
 {$R *.lfm}
 
@@ -60,6 +58,11 @@ const
   PreviewName = 'LazGitDiffPreview';
 
 type
+  TDiffNumbers = class(TSynGutterLineNumber)
+  public
+    procedure Paint(Canvas: TCanvas; AClip: TRect; FirstLine, LastLine: Integer); override;
+  end;
+
   TDiffMarkup = class(TSynEditMarkup)
   private
     FBounds: TChangeBounds;
@@ -142,7 +145,8 @@ end;
 
 procedure TLazGitDiffPreview.SetupEditor(Edit: TSynEdit);
 var
-  Numbers: TSynGutterLineNumber;
+  Native, Numbers: TSynGutterLineNumber;
+  Overview: TSynGutterLineOverview;
 begin
   if Assigned(SourceEditorManagerIntf) then
     if not SourceEditorManagerIntf.GetEditorControlSettings(Edit) then Edit.Color := clWindow;
@@ -151,11 +155,21 @@ begin
   // The manager owns the markup. Paint it below native selections and search hits.
   Edit.MarkupManager.AddMarkUp(TDiffMarkup.Create(Edit), True);
   Edit.OnStatusChange := @Scroll;
-  Numbers := TSynGutterLineNumber(Edit.Gutter.Parts.ByClass[TSynGutterLineNumber, 0]);
-  if not Assigned(Numbers) then Exit;
-  if Edit = OldEdit then FOldNumbers := Numbers;
+  Overview := Edit.RightGutter.LineOverviewPart;
+  if not Assigned(Overview) then
+  begin
+    Overview := TSynGutterLineOverview.Create(Edit.RightGutter.Parts);
+    Overview.MarkupInfo.Background := Edit.Gutter.Color;
+  end;
+  Overview.Visible := True;
+  Edit.RightGutter.Visible := True;
+  Native := TSynGutterLineNumber(Edit.Gutter.Parts.ByClass[TSynGutterLineNumber, 0]);
+  if not Assigned(Native) then Exit;
+  Numbers := TDiffNumbers.Create(Edit.Gutter.Parts);
+  Numbers.Assign(Native);
+  Numbers.Index := Native.Index;
+  Native.Visible := False;
   Numbers.Visible := True;
-  Numbers.OnFormatLineNumber := @LineNumber;
 end;
 
 procedure TLazGitDiffPreview.FitPanes(Sender: TObject);
@@ -221,6 +235,7 @@ begin
   Application.RemoveAsyncCalls(Self);
   FRequest := Request;
   FRows := nil;
+  UpdateOverviews;
   OldEdit.Clear;
   NewEdit.Clear;
   Title.Caption := 'Loading diff: ' + Request.Item.Path;
@@ -267,6 +282,29 @@ begin
   if FPending then Start;
 end;
 
+procedure TLazGitDiffPreview.UpdateOverviews;
+var
+  Removed, Added: TGutterChanges;
+  I: Integer;
+begin
+  Removed := nil;
+  Added := nil;
+  if Length(FRows) > 0 then
+  begin
+    // Both panes use aligned display lines, including gaps on the opposite side.
+    SetLength(Removed, Length(FRows) + 1);
+    SetLength(Added, Length(FRows) + 1);
+    for I := 0 to High(FRows) do
+    begin
+      if not FRows[I].Changed then Continue;
+      if FRows[I].OldNumber > 0 then Removed[I + 1] := [gcDeletedLine];
+      if FRows[I].NewNumber > 0 then Added[I + 1] := [gcAdded];
+    end;
+  end;
+  TLazGitGutter.SetOverview(OldEdit, Removed);
+  TLazGitGutter.SetOverview(NewEdit, Added);
+end;
+
 procedure TLazGitDiffPreview.Display;
 var
   Row: TComparisonLine;
@@ -300,6 +338,7 @@ begin
     OldEdit.EndUpdate;
     FScrolling := False;
   end;
+  UpdateOverviews;
   Title.Caption := FRequest.Item.Path;
   Navigate(NextButton);
   NextButton.Enabled := FChange >= 0;
@@ -341,16 +380,46 @@ begin
   end;
 end;
 
-procedure TLazGitDiffPreview.LineNumber(Sender: TSynGutterLineNumber; Line: Integer;
-  out AText: string; const Info: TSynEditGutterLineInfo);
+procedure TDiffNumbers.Paint(Canvas: TCanvas; AClip: TRect; FirstLine, LastLine: Integer);
 var
-  Number: Integer;
+  View: TLazGitDiffPreview;
+  Role: TGitColorRole;
+  Tint: TColor;
+  Row, Line, TopIndex, Number: Integer;
+  Cell: TRect;
+  Text: string;
+  Colors: TSynSelectedColor;
 begin
-  AText := '';
-  if (Line < 1) or (Line > Length(FRows)) then Exit;
-  if Sender = FOldNumbers then Number := FRows[Line - 1].OldNumber
-  else Number := FRows[Line - 1].NewNumber;
-  if Number > 0 then AText := IntToStr(Number);
+  View := SynEdit.Owner as TLazGitDiffPreview;
+  if SynEdit = View.OldEdit then Role := gcrDeleted else Role := gcrAdded;
+  Tint := GitSettings.Theme.DiffBackground(Role, SynEdit.Font.Color, MarkupInfoInternal.Background);
+  TopIndex := GutterArea.TextArea.TopLine - 1;
+  Cell := AClip;
+  Gutter.TextDrawer.BeginDrawing(Canvas.Handle);
+  try
+    for Row := FirstLine to LastLine do
+    begin
+      Line := ViewedTextBuffer.DisplayView.ViewToTextIndex(TopIndex + Row);
+      if (Line < 0) or (Line >= Length(View.FRows)) then Break;
+      if Role = gcrDeleted then Number := View.FRows[Line].OldNumber
+      else Number := View.FRows[Line].NewNumber;
+      if Row = CaretRow then Colors := MarkupInfoCurLineMerged
+      else Colors := MarkupInfoInternal;
+      Gutter.TextDrawer.SetForeColor(Colors.Foreground);
+      Gutter.TextDrawer.Style := Colors.Style;
+      if (Number > 0) and View.FRows[Line].Changed then Gutter.TextDrawer.SetBackColor(Tint)
+      else Gutter.TextDrawer.SetBackColor(Colors.Background);
+      Text := '';
+      if (Number > 0) and (ViewedTextBuffer.DisplayView.TextToViewIndex(Line).Top = TopIndex + Row) then
+        Text := IntToStr(Number);
+      Cell.Bottom := Cell.Top + SynEdit.LineHeight;
+      Gutter.TextDrawer.ExtTextOut(Cell.Left, Cell.Top, ETO_OPAQUE or ETO_CLIPPED,
+        Cell, PChar(Text), Length(Text));
+      Cell.Top := Cell.Bottom;
+    end;
+  finally
+    Gutter.TextDrawer.EndDrawing;
+  end;
 end;
 
 procedure TDiffMarkup.PrepareMarkupForRow(ARow: Integer);

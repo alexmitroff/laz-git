@@ -24,6 +24,7 @@ type
     constructor Create(AnOwner: TComponent); override;
     destructor Destroy; override;
     class procedure Schedule(Edit: TCustomSynEdit; const FileName: string);
+    class procedure SetOverview(Edit: TCustomSynEdit; const Changes: TGutterChanges);
     procedure Paint(Canvas: TCanvas; AClip: TRect; FirstLine, LastLine: Integer); override;
   end;
 
@@ -82,9 +83,10 @@ begin
   // When lines share a pixel, deletions take priority over edits, then additions.
   for Line := 0 to Min(High(FChanges), TextBuffer.Count) do
   begin
-    if [gcAdded, gcUntracked, gcModified] * FChanges[Line] <> [] then
+    if [gcAdded, gcUntracked, gcModified, gcDeletedLine] * FChanges[Line] <> [] then
     begin
-      if gcAdded in FChanges[Line] then Marker := mkAdded
+      if gcDeletedLine in FChanges[Line] then Marker := mkDeleted
+      else if gcAdded in FChanges[Line] then Marker := mkAdded
       else if gcUntracked in FChanges[Line] then Marker := mkUntracked
       else Marker := mkModified;
       First := TextLineToPixel(Line);
@@ -128,15 +130,19 @@ begin
 end;
 
 procedure TLazGitGutter.SetChanges(const Changes: TGutterChanges);
+begin
+  FChanges := Changes;
+  SynEdit.InvalidateGutter;
+  SetOverview(TCustomSynEdit(SynEdit), Changes);
+end;
+
+class procedure TLazGitGutter.SetOverview(Edit: TCustomSynEdit; const Changes: TGutterChanges);
 var
   Overview: TSynGutterLineOverview;
   Provider: TLazGitOverview;
   I: Integer;
 begin
-  FChanges := Changes;
-  SynEdit.InvalidateGutter;
-  Overview := TSynGutterLineOverview(TCustomSynEdit(SynEdit).RightGutter.Parts.ByClass[
-    TSynGutterLineOverview, 0]);
+  Overview := Edit.RightGutter.LineOverviewPart;
   if Overview = nil then Exit;
   for I := 0 to Overview.Providers.Count - 1 do
     if Overview.Providers[I] is TLazGitOverview then
