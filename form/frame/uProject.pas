@@ -128,13 +128,33 @@ begin
   UpdateList(ChangedFiles);
 end;
 
+function ActionFiles(Clicked: TLazGitFileRow): TFileStatuses;
+var
+  Panel: TWinControl;
+  Row: TLazGitFileRow;
+  I, Count: Integer;
+begin
+  Panel := Clicked.Parent;
+  Result := nil;
+  SetLength(Result, Panel.ControlCount - 1);
+  Count := 0;
+  for I := 1 to Panel.ControlCount - 1 do
+  begin
+    Row := Panel.Controls[I] as TLazGitFileRow;
+    if (Row <> Clicked) and not Row.Selected then Continue;
+    Result[Count] := Row.FileStatus;
+    Inc(Count);
+  end;
+  SetLength(Result, Count);
+end;
+
 procedure TLazGitProjectFrame.StageButtonClick(Sender: TObject);
 var
   Row: TLazGitFileRow;
 begin
   if not Assigned(FProject) or Assigned(FIndexWorker) then Exit;
   Row := TControl(Sender).Parent as TLazGitFileRow;
-  FIndexWorker := TIndexWorker.Create(FProject.Root, Row.FileStatus,
+  FIndexWorker := TIndexWorker.Create(FProject.Root, ActionFiles(Row),
     Row.Parent = StagedFiles);
   StagedFiles.Enabled := False;
   ChangedFiles.Enabled := False;

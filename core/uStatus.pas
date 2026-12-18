@@ -35,7 +35,7 @@ type
       Closing = 2;
   private
     FPhase: LongInt;
-    FFile: TFileStatus;
+    FTargets: TFileStatuses;
     FUnstage: Boolean;
     FIndexUpdated: Boolean;
     FError: string;
@@ -43,7 +43,7 @@ type
   protected
     procedure Lookup; override;
   public
-    constructor Create(const Root: string; const Item: TFileStatus; Unstage: Boolean);
+    constructor Create(const Root: string; const Targets: TFileStatuses; Unstage: Boolean);
     procedure FinishWrite;
     property Error: string read GetError;
   end;
@@ -102,12 +102,12 @@ begin
   FSuccess := True;
 end;
 
-constructor TIndexWorker.Create(const Root: string; const Item: TFileStatus;
+constructor TIndexWorker.Create(const Root: string; const Targets: TFileStatuses;
   Unstage: Boolean);
 begin
   inherited Create(Root);
   FPhase := Writing;
-  FFile := Item;
+  FTargets := Targets;
   FUnstage := Unstage;
 end;
 
@@ -136,25 +136,32 @@ procedure TIndexWorker.Lookup;
 var
   Args: TStringArray;
   Output: string;
+  Item: TFileStatus;
+  Count: Integer;
   Code: Char;
 begin
-  if FUnstage then
+  // Never issue a pathless reset: it would unstage the entire repository.
+  FError := 'No valid files selected for Git index update.';
+  if Length(FTargets) = 0 then Exit;
+  if FUnstage then Args := ['--literal-pathspecs', 'reset', '-q', '--']
+  else Args := ['--literal-pathspecs', 'add', '--'];
+  Count := Length(Args);
+  SetLength(Args, Count + 2 * Length(FTargets));
+  for Item in FTargets do
   begin
-    Args := ['--literal-pathspecs', 'reset', '-q', '--', FFile.Path];
-    Code := FFile.IndexCode;
-  end
-  else
-  begin
-    Args := ['--literal-pathspecs', 'add', '--', FFile.Path];
-    Code := FFile.WorkTreeCode;
+    if Item.Path = '' then Exit;
+    Args[Count] := Item.Path;
+    Inc(Count);
+    if FUnstage then Code := Item.IndexCode else Code := Item.WorkTreeCode;
+    // Only a rename on the selected side changes both paths.
+    if Code <> 'R' then Continue;
+    if Item.OriginalPath = '' then Exit;
+    Args[Count] := Item.OriginalPath;
+    Inc(Count);
   end;
-  // Only a rename on the selected side changes both paths.
-  if Code = 'R' then
-  begin
-    SetLength(Args, Length(Args) + 1);
-    Args[High(Args)] := FFile.OriginalPath;
-  end;
-  FError := 'Could not update Git index for ' + FFile.Path;
+  SetLength(Args, Count);
+  if Length(FTargets) = 1 then FError := 'Could not update Git index for ' + FTargets[0].Path
+  else FError := 'Could not update Git index for selected files.';
   try
     FIndexUpdated := RunGit(FRoot, Args, '', Output);
     if FIndexUpdated then FError := ''

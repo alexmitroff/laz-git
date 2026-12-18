@@ -29,7 +29,11 @@ git diff --cached --quiet
 [[ $(tail -n 1 -- "$file") == latest ]]
 
 git mv -- '-π 1.pas' renamed
-../stage unstage renamed
+echo unrelated > untouched
+../stage stage "$file" untouched
+../stage unstage renamed "$file"
+[[ $(git diff --cached --name-only) == untouched ]]
+../stage unstage untouched
 git diff --cached --quiet
 [[ -f renamed ]]
 ../stage stage '-π 1.pas'

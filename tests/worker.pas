@@ -37,7 +37,7 @@ var
 begin
   Item := Default(TFileStatus);
   Item.Path := 'unit.pas';
-  Action := TIndexWorker.Create(GetCurrentDir, Item, Unstage);
+  Action := TIndexWorker.Create(GetCurrentDir, [Item], Unstage);
   try
     Action.Start;
     Action.WaitFor;
@@ -68,7 +68,7 @@ var
 begin
   Item := Default(TFileStatus);
   Item.Path := Phase;
-  Action := TIndexWorker.Create(GetCurrentDir, Item, False);
+  Action := TIndexWorker.Create(GetCurrentDir, [Item], False);
   try
     Action.Start;
     Start := GetTickCount64;
