@@ -32,8 +32,6 @@ type
     procedure Start;
     procedure Display;
     procedure Scroll(Sender: TObject; Changes: TSynStatusChanges);
-    procedure MarkLine(Sender: TObject; Line: Integer; var Special: Boolean;
-      Markup: TSynSelectedColor);
     procedure LineNumber(Sender: TSynGutterLineNumber; Line: Integer;
       out AText: string; const Info: TSynEditGutterLineInfo);
     procedure KeyPressed(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -53,12 +51,29 @@ implementation
 
 uses
   SysUtils, Math, Graphics, LCLType, SrcEditorIntf, EditorSyntaxHighlighterDef,
-  SynEditHighlighter, LazIDEIntf, ProjectIntf, Dialogs, uSettings, uTheme, uWorkerResult;
+  SynEditHighlighter, SynEditMarkup, LazIDEIntf, ProjectIntf, Dialogs, uSettings,
+  uTheme, uWorkerResult;
 
 {$R *.lfm}
 
 const
   PreviewName = 'LazGitDiffPreview';
+
+type
+  TDiffMarkup = class(TSynEditMarkup)
+  private
+    FBounds: TChangeBounds;
+    FNormal, FMuted: TColor;
+    function NextBoundary(Column: Integer): Integer;
+  public
+    procedure PrepareMarkupForRow(ARow: Integer); override;
+    function GetMarkupAttributeAtRowCol(const ARow: Integer;
+      const StartCol: TLazSynDisplayTokenBound;
+      const Rtl: TLazSynDisplayRtlInfo): TSynSelectedColor; override;
+    procedure GetNextMarkupColAfterRowCol(const ARow: Integer;
+      const StartCol: TLazSynDisplayTokenBound; const Rtl: TLazSynDisplayRtlInfo;
+      out NextPhys, NextLog: Integer); override;
+  end;
 
 // Identify our tab by its owned frame, never by a user's filename or caption.
 function FindTab(out View: TLazGitDiffPreview): TSourceEditorInterface;
@@ -133,7 +148,8 @@ begin
     if not SourceEditorManagerIntf.GetEditorControlSettings(Edit) then Edit.Color := clWindow;
   Edit.ReadOnly := True;
   Edit.OnKeyDown := @KeyPressed;
-  Edit.OnSpecialLineMarkup := @MarkLine;
+  // The manager owns the markup. Paint it below native selections and search hits.
+  Edit.MarkupManager.AddMarkUp(TDiffMarkup.Create(Edit), True);
   Edit.OnStatusChange := @Scroll;
   Numbers := TSynGutterLineNumber(Edit.Gutter.Parts.ByClass[TSynGutterLineNumber, 0]);
   if not Assigned(Numbers) then Exit;
@@ -337,27 +353,72 @@ begin
   if Number > 0 then AText := IntToStr(Number);
 end;
 
-procedure TLazGitDiffPreview.MarkLine(Sender: TObject; Line: Integer;
-  var Special: Boolean; Markup: TSynSelectedColor);
+procedure TDiffMarkup.PrepareMarkupForRow(ARow: Integer);
 var
   Role: TGitColorRole;
   Edit: TSynEdit;
+  View: TLazGitDiffPreview;
+  Row: TComparisonLine;
 begin
-  if (Line < 1) or (Line > Length(FRows)) or not FRows[Line - 1].Changed then Exit;
-  Edit := Sender as TSynEdit;
-  if Edit = OldEdit then
+  FNormal := clNone;
+  FBounds := nil;
+  Edit := SynEdit as TSynEdit;
+  View := Edit.Owner as TLazGitDiffPreview;
+  if (ARow < 1) or (ARow > Length(View.FRows)) then Exit;
+  Row := View.FRows[ARow - 1];
+  if not Row.Changed then Exit;
+  if Edit = View.OldEdit then
   begin
-    if FRows[Line - 1].OldNumber = 0 then Exit;
+    if Row.OldNumber = 0 then Exit;
+    FBounds := Row.OldBounds;
     Role := gcrDeleted;
   end
   else
   begin
-    if FRows[Line - 1].NewNumber = 0 then Exit;
+    if Row.NewNumber = 0 then Exit;
+    FBounds := Row.NewBounds;
     Role := gcrAdded;
   end;
-  Special := True;
-  Markup.Foreground := clNone;
-  Markup.Background := GitSettings.Theme.DiffBackground(Role, Edit.Font.Color, Edit.Color);
+  FNormal := GitSettings.Theme.DiffBackground(Role, Edit.Font.Color, Edit.Color);
+  if (Row.OldNumber > 0) and (Row.NewNumber > 0) then
+    FMuted := GitSettings.Theme.DiffBackground(Role, Edit.Font.Color, Edit.Color, True)
+  else FMuted := FNormal;
+end;
+
+function TDiffMarkup.NextBoundary(Column: Integer): Integer;
+var
+  Stop, Mid: Integer;
+begin
+  Result := 0;
+  Stop := Length(FBounds);
+  while Result < Stop do
+  begin
+    Mid := (Result + Stop) div 2;
+    if FBounds[Mid] <= Column then Result := Mid + 1 else Stop := Mid;
+  end;
+end;
+
+function TDiffMarkup.GetMarkupAttributeAtRowCol(const ARow: Integer;
+  const StartCol: TLazSynDisplayTokenBound;
+  const Rtl: TLazSynDisplayRtlInfo): TSynSelectedColor;
+begin
+  if FNormal = clNone then Exit(nil);
+  Result := MarkupInfo;
+  Result.Foreground := clNone;
+  if Odd(NextBoundary(StartCol.Logical)) then Result.Background := FNormal
+  else Result.Background := FMuted;
+end;
+
+procedure TDiffMarkup.GetNextMarkupColAfterRowCol(const ARow: Integer;
+  const StartCol: TLazSynDisplayTokenBound; const Rtl: TLazSynDisplayRtlInfo;
+  out NextPhys, NextLog: Integer);
+var
+  Index: Integer;
+begin
+  NextPhys := -1;
+  NextLog := -1;
+  Index := NextBoundary(StartCol.Logical);
+  if Index < Length(FBounds) then NextLog := FBounds[Index];
 end;
 
 function ActivateTab(Editor: TSourceEditorInterface; var View: TLazGitDiffPreview): Boolean;

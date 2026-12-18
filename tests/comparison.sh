@@ -42,3 +42,9 @@ check '*|1:new' staged new 'A '
 printf 'x\0y' > binary
 if ./comparison changed binary ' ?' 2>error; then exit 1; fi
 grep -q 'Binary file' error
+
+printf 'a1 + b2\n=\n\tπ := 1;\n=\nxéy\n=\nx😀y\n=\nab\ncd\n' > spans
+git add spans
+printf 'a3 + b4\n=\n\tπ := 123;\n=\nxèy\n=\nxy\n=\na\nbcd!\n' > spans
+./comparison changed spans ' M' >/dev/null
+LC_ALL=C ./comparison changed spans ' M' >/dev/null

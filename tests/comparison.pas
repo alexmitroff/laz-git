@@ -5,6 +5,31 @@ program Comparison;
 uses
   cthreads, SysUtils, uComparison;
 
+procedure CheckBounds(const Actual: TChangeBounds; const Expected: array of Integer);
+var
+  I: Integer;
+begin
+  Assert(Length(Actual) = Length(Expected), 'Wrong number of highlight boundaries');
+  for I := 0 to High(Expected) do
+    Assert(Actual[I] = Expected[I], 'Incorrect highlight column');
+end;
+
+procedure CheckInlineChanges(const Rows: TComparisonLines);
+begin
+  Assert(Length(Rows) = 10);
+  CheckBounds(Rows[0].OldBounds, [2, 3, 7, 8]);
+  CheckBounds(Rows[0].NewBounds, [2, 3, 7, 8]);
+  CheckBounds(Rows[2].OldBounds, []);
+  CheckBounds(Rows[2].NewBounds, [9, 11]);
+  CheckBounds(Rows[4].OldBounds, [2, 4]);
+  CheckBounds(Rows[4].NewBounds, [2, 4]);
+  CheckBounds(Rows[6].OldBounds, [2, 6]);
+  CheckBounds(Rows[6].NewBounds, []);
+  // Git may match "bcd" across a line break on the old side.
+  CheckBounds(Rows[8].OldBounds, []);
+  CheckBounds(Rows[9].NewBounds, [4, 5]);
+end;
+
 var
   Request: TComparisonRequest;
   Worker: TComparisonWorker;
@@ -23,6 +48,7 @@ begin
     Worker.Start;
     Worker.WaitFor;
     if Assigned(Worker.FatalException) then raise Exception.Create(Worker.FailureMessage);
+    if Request.Item.Path = 'spans' then CheckInlineChanges(Worker.Rows);
     for Row in Worker.Rows do
     begin
       if Row.Changed then Write('*') else Write('=');
