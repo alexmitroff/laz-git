@@ -9,18 +9,21 @@ uses
 
 type
   TIndexAction = procedure(const Targets: TFileStatuses; Unstage: Boolean) of object;
+  TOpenAction = procedure(const Targets: TFileStatuses) of object;
 
   TLazGitFileList = class(TFrame)
   private
     FHeading: TLazGitFileRow;
     FStaged: Boolean;
-    FOnAction: TIndexAction;
-    procedure StageButtonClick(Sender: TObject);
+    FOnIndex: TIndexAction;
+    FOnOpen: TOpenAction;
+    procedure BindActions(Row: TLazGitFileRow);
+    procedure ActionClick(Sender: TObject);
     procedure SaveSelection(Selection: TStringList);
     function AddRow: TLazGitFileRow;
   public
     property Heading: TLazGitFileRow read FHeading;
-    procedure Configure(AHeading: TLazGitFileRow; OnAction: TIndexAction);
+    procedure Configure(AHeading: TLazGitFileRow; OnIndex: TIndexAction; OnOpen: TOpenAction);
     procedure UpdateFiles(const Files: TFileStatuses);
     procedure ApplyTheme;
   end;
@@ -35,15 +38,23 @@ type
 
 {$R *.lfm}
 
-procedure TLazGitFileList.Configure(AHeading: TLazGitFileRow; OnAction: TIndexAction);
+procedure TLazGitFileList.Configure(AHeading: TLazGitFileRow;
+  OnIndex: TIndexAction; OnOpen: TOpenAction);
 begin
   Assert(Assigned(AHeading) and (AHeading.Parent = Self));
   FHeading := AHeading;
   FStaged := Heading is TLazGitFileRowStaged;
-  FOnAction := OnAction;
+  FOnIndex := OnIndex;
+  FOnOpen := OnOpen;
   Heading.SetHeading;
-  Heading.IndexButton.OnClick := @StageButtonClick;
+  BindActions(Heading);
   Visible := not FStaged;
+end;
+
+procedure TLazGitFileList.BindActions(Row: TLazGitFileRow);
+begin
+  Row.IndexButton.OnClick := @ActionClick;
+  Row.OpenButton.OnClick := @ActionClick;
 end;
 
 procedure TLazGitFileList.ApplyTheme;
@@ -55,13 +66,13 @@ begin
     TLazGitFileRow(Controls[I]).ApplyTheme;
 end;
 
-procedure TLazGitFileList.StageButtonClick(Sender: TObject);
+procedure TLazGitFileList.ActionClick(Sender: TObject);
 var
   Clicked, Row: TLazGitFileRow;
   Targets: TFileStatuses;
   I, Count: Integer;
 begin
-  if not Assigned(FOnAction) or (ControlCount <= 1) then Exit;
+  if ControlCount <= 1 then Exit;
   Clicked := TControl(Sender).Parent as TLazGitFileRow;
   Targets := nil;
   SetLength(Targets, ControlCount - 1);
@@ -74,7 +85,9 @@ begin
     Inc(Count);
   end;
   SetLength(Targets, Count);
-  if Count > 0 then FOnAction(Targets, FStaged);
+  if Count = 0 then Exit;
+  if (Sender = Clicked.OpenButton) and Assigned(FOnOpen) then FOnOpen(Targets)
+  else if (Sender = Clicked.IndexButton) and Assigned(FOnIndex) then FOnIndex(Targets, FStaged);
 end;
 
 // Refresh can move a path to a different row or remove it entirely.
@@ -99,7 +112,7 @@ begin
   Previous := Controls[ControlCount - 1];
   Result := TFileRowClass(Heading.ClassType).Create(Self);
   Result.Name := '';
-  Result.IndexButton.OnClick := @StageButtonClick;
+  BindActions(Result);
   Result.Align := alTop;
   Result.BorderSpacing.Top := Scale96ToFont(2);
   Result.Top := Previous.Top + Previous.Height + 1;
