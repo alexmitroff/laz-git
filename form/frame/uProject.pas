@@ -5,7 +5,8 @@ unit uProject;
 interface
 
 uses
-  Classes, Forms, ExtCtrls, StdCtrls, Buttons, Menus, uMessage, uProjects, uStatus;
+  Classes, Forms, ExtCtrls, StdCtrls, Buttons, Menus, uMessage, uProjects, uStatus,
+  uFileList;
 
 type
   TLazGitProjectFrame = class(TFrame)
@@ -23,10 +24,8 @@ type
     MessageLabel: TLabel;
     MessageBox: TLazGitMessage;
     CommitButton: TButton;
-    StagedFiles: TPanel;
-    StagedHeading: TLabel;
-    ChangedFiles: TPanel;
-    ChangedHeading: TLabel;
+    StagedFiles: TLazGitFileList;
+    ChangedFiles: TLazGitFileList;
     procedure BranchMenuButtonClick(Sender: TObject);
     procedure CommitButtonClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
@@ -37,10 +36,9 @@ type
     FRefreshPending: Boolean;
     FStatusWorker: TStatusWorker;
     FIndexWorker: TIndexWorker;
-    procedure StageButtonClick(Sender: TObject);
+    procedure UpdateIndex(const Targets: TFileStatuses; Unstage: Boolean);
     procedure ApplyTheme(Sender: TObject; Restore: Boolean);
     procedure CheckStatus(Sender: TObject);
-    procedure UpdateFiles(Panel: TPanel; const Files: TFileStatuses; Staged: Boolean);
     procedure UpdateBranch(Sender: TObject);
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -53,7 +51,7 @@ type
 implementation
 
 uses
-  Controls, Dialogs, SysUtils, LazUTF8, uFileRow, uIcons, uSettings, uTheme, uWorkerResult;
+  Dialogs, SysUtils, LazUTF8, uIcons, uSettings, uTheme, uWorkerResult;
 
 {$R *.lfm}
 
@@ -78,6 +76,8 @@ begin
   FProject.Branch.OnCaptionChanged := @UpdateBranch;
   UpdateBranch(nil);
   MessageBox.Text := FProject.CommitMessage;
+  StagedFiles.Configure(True, @UpdateIndex);
+  ChangedFiles.Configure(False, @UpdateIndex);
   ApplyTheme(nil, False);
   GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   AutoSize := True;
@@ -101,16 +101,6 @@ begin
 end;
 
 procedure TLazGitProjectFrame.ApplyTheme(Sender: TObject; Restore: Boolean);
-
-  procedure UpdateList(Panel: TPanel);
-  var
-    I: Integer;
-  begin
-    Panel.Color := Color;
-    for I := 1 to Panel.ControlCount - 1 do
-      TLazGitFileRow(Panel.Controls[I]).ApplyTheme;
-  end;
-
 begin
   if Restore then Exit;
   Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
@@ -122,40 +112,14 @@ begin
   BranchIcon.Font.Color := BranchLabel.Font.Color;
   MessageLabel.Font.Color := GitSettings.Theme.WindowTextColor;
   BranchMenuButton.Font.Color := MessageLabel.Font.Color;
-  StagedHeading.Font.Color := MessageLabel.Font.Color;
-  ChangedHeading.Font.Color := MessageLabel.Font.Color;
-  UpdateList(StagedFiles);
-  UpdateList(ChangedFiles);
+  StagedFiles.ApplyTheme;
+  ChangedFiles.ApplyTheme;
 end;
 
-function ActionFiles(Clicked: TLazGitFileRow): TFileStatuses;
-var
-  Panel: TWinControl;
-  Row: TLazGitFileRow;
-  I, Count: Integer;
-begin
-  Panel := Clicked.Parent;
-  Result := nil;
-  SetLength(Result, Panel.ControlCount - 1);
-  Count := 0;
-  for I := 1 to Panel.ControlCount - 1 do
-  begin
-    Row := Panel.Controls[I] as TLazGitFileRow;
-    if (Row <> Clicked) and not Row.Selected then Continue;
-    Result[Count] := Row.FileStatus;
-    Inc(Count);
-  end;
-  SetLength(Result, Count);
-end;
-
-procedure TLazGitProjectFrame.StageButtonClick(Sender: TObject);
-var
-  Row: TLazGitFileRow;
+procedure TLazGitProjectFrame.UpdateIndex(const Targets: TFileStatuses; Unstage: Boolean);
 begin
   if not Assigned(FProject) or Assigned(FIndexWorker) then Exit;
-  Row := TControl(Sender).Parent as TLazGitFileRow;
-  FIndexWorker := TIndexWorker.Create(FProject.Root, ActionFiles(Row),
-    Row.Parent = StagedFiles);
+  FIndexWorker := TIndexWorker.Create(FProject.Root, Targets, Unstage);
   StagedFiles.Enabled := False;
   ChangedFiles.Enabled := False;
   FIndexWorker.Start;
@@ -198,75 +162,16 @@ begin
       Error := TIndexWorker(FStatusWorker).Error;
     if Completed and FStatusWorker.Success then
     begin
-      UpdateFiles(StagedFiles, FStatusWorker.Files, True);
-      UpdateFiles(ChangedFiles, FStatusWorker.Files, False);
+      // A hidden list keeps its old position while the message editor grows.
+      if not StagedFiles.Visible then StagedFiles.Top := ChangedFiles.Top - 1;
+      StagedFiles.UpdateFiles(FStatusWorker.Files);
+      ChangedFiles.UpdateFiles(FStatusWorker.Files);
     end;
   finally
     FreeAndNil(FStatusWorker);
   end;
   if FRefreshPending then RefreshFiles;
   if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
-end;
-
-// Refresh can move a path to a different row or remove it entirely.
-procedure SaveSelection(Panel: TPanel; Selection: TStringList);
-var
-  I: Integer;
-  Row: TLazGitFileRow;
-begin
-  Selection.CaseSensitive := True;
-  for I := 1 to Panel.ControlCount - 1 do
-  begin
-    Row := Panel.Controls[I] as TLazGitFileRow;
-    if Row.Selected then Selection.Add(Row.FileStatus.Path);
-  end;
-  Selection.Sorted := True;
-end;
-
-procedure TLazGitProjectFrame.UpdateFiles(Panel: TPanel;
-  const Files: TFileStatuses; Staged: Boolean);
-var
-  Item: TFileStatus;
-  Row: TLazGitFileRow;
-  Index: Integer;
-  Code: Char;
-  Selection: TStringList;
-begin
-  // Keep the heading at index zero and reuse rows between refreshes.
-  Assert((Panel.ControlCount > 0) and
-    ((Staged and (Panel.Controls[0] = StagedHeading)) or
-     (not Staged and (Panel.Controls[0] = ChangedHeading))),
-    'File list does not match its heading');
-  Selection := TStringList.Create;
-  Panel.DisableAutoSizing;
-  try
-    SaveSelection(Panel, Selection);
-    Index := 1;
-    for Item in Files do
-    begin
-      if Staged then Code := Item.IndexCode else Code := Item.WorkTreeCode;
-      if Code = ' ' then Continue;
-      if Index < Panel.ControlCount then
-        Row := Panel.Controls[Index] as TLazGitFileRow
-      else
-      begin
-        Row := TLazGitFileRow.Create(Panel);
-        Row.Name := '';
-        Row.StageButton.OnClick := @StageButtonClick;
-        Row.Align := alTop;
-        Row.BorderSpacing.Top := Scale96ToFont(2);
-        with Panel.Controls[Index - 1] do Row.Top := Top + Height + 1;
-        Row.Parent := Panel;
-      end;
-      Row.SetFile(Item, Staged);
-      Row.Selected := Selection.IndexOf(Item.Path) >= 0;
-      Inc(Index);
-    end;
-    while Panel.ControlCount > Index do Panel.Controls[Panel.ControlCount - 1].Free;
-  finally
-    Selection.Free;
-    Panel.EnableAutoSizing;
-  end;
 end;
 
 procedure TLazGitProjectFrame.Notification(AComponent: TComponent; Operation: TOperation);

@@ -57,6 +57,14 @@
         <Type Value="LFM"/>
       </Item>
       <Item>
+        <Filename Value="form/frame/uFileList.pas"/>
+        <UnitName Value="uFileList"/>
+      </Item>
+      <Item>
+        <Filename Value="form/frame/uFileList.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
         <Filename Value="form/uProjects.pas"/>
         <UnitName Value="uProjects"/>
       </Item>
