@@ -25,6 +25,7 @@ type
       SavedColor: TColor = clNone): TColor;
     function WindowColor(Role: TGitColorRole): TColor;
     function WindowTextColor: TColor;
+    function FileHoverColor: TColor;
   end;
 
 implementation
@@ -72,6 +73,15 @@ begin
   Background := Overrides[gcrSectionBackground];
   if Background = clDefault then Background := clBtnFace;
   Result := Resolve(Role, WindowTextColor, Background, clNone);
+end;
+
+function TLazGitTheme.FileHoverColor: TColor;
+var
+  Background: TColor;
+begin
+  Background := ColorToRGB(WindowColor(gcrSectionBackground));
+  if ColorToGray(Background) < 128 then Result := GetHighLightColor(Background, 18)
+  else Result := GetShadowColor(Background, -18);
 end;
 
 function TLazGitTheme.Resolve(Role: TGitColorRole; Foreground, Background,

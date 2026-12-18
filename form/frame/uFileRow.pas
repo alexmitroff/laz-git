@@ -5,7 +5,7 @@ unit uFileRow;
 interface
 
 uses
-  Forms, StdCtrls, Buttons, uTheme, uStatus;
+  Forms, StdCtrls, Buttons, LMessages, uTheme, uStatus;
 
 type
   TLazGitFileRow = class(TFrame)
@@ -17,6 +17,9 @@ type
   private
     FRole: TGitColorRole;
     FItem: TFileStatus;
+    procedure CMMouseEnter(var Message: TLMessage); message CM_MOUSEENTER;
+    procedure CMMouseLeave(var Message: TLMessage); message CM_MOUSELEAVE;
+    procedure UpdateBackground;
   public
     procedure SetFile(const Item: TFileStatus; Staged: Boolean);
     property FileStatus: TFileStatus read FItem;
@@ -91,9 +94,28 @@ begin
   ApplyTheme;
 end;
 
+// LCL forwards child mouse messages to the frame, but not their OnMouseEnter events.
+procedure TLazGitFileRow.CMMouseEnter(var Message: TLMessage);
+begin
+  inherited;
+  UpdateBackground;
+end;
+
+procedure TLazGitFileRow.CMMouseLeave(var Message: TLMessage);
+begin
+  inherited;
+  UpdateBackground;
+end;
+
+procedure TLazGitFileRow.UpdateBackground;
+begin
+  if MouseInClient then Color := GitSettings.Theme.FileHoverColor
+  else Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
+end;
+
 procedure TLazGitFileRow.ApplyTheme;
 begin
-  Color := GitSettings.Theme.WindowColor(gcrSectionBackground);
+  UpdateBackground;
   OpenButton.Font.Color := GitSettings.Theme.WindowTextColor;
   ReverseButton.Font.Color := OpenButton.Font.Color;
   StageButton.Font.Color := OpenButton.Font.Color;
