@@ -121,6 +121,10 @@
         <UnitName Value="uGutter"/>
       </Item>
       <Item>
+        <Filename Value="source_editor/uLineIndex.pas"/>
+        <UnitName Value="uLineIndex"/>
+      </Item>
+      <Item>
         <Filename Value="source_editor/uComparison.pas"/>
         <UnitName Value="uComparison"/>
       </Item>

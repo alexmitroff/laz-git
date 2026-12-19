@@ -8,7 +8,7 @@ uses
   Classes, Forms, uFileRow, uStatus;
 
 type
-  TIndexAction = procedure(const Targets: TFileStatuses; Unstage: Boolean) of object;
+  TIndexAction = function(Worker: TIndexWorker): Boolean of object;
   TOpenAction = procedure(const Targets: TFileStatuses) of object;
 
   TLazGitFileList = class(TFrame)
@@ -25,6 +25,7 @@ type
     function AddRow: TLazGitFileRow;
   public
     property Heading: TLazGitFileRow read FHeading;
+    function StartIndex(Worker: TIndexWorker): Boolean;
     procedure Configure(const Root: string; AHeading: TLazGitFileRow;
       OnIndex: TIndexAction; OnOpen: TOpenAction);
     procedure UpdateFiles(const Files: TFileStatuses);
@@ -60,7 +61,14 @@ var
   Row: TLazGitFileRow;
 begin
   Row := Sender as TLazGitFileRow;
-  PreviewFile(FRoot, Row.FileStatus, FStaged, Row.Selected);
+  PreviewFile(Self, FRoot, Row.FileStatus, FStaged, Row.Selected);
+end;
+
+function TLazGitFileList.StartIndex(Worker: TIndexWorker): Boolean;
+begin
+  // The project owns accepted writes, even if the diff tab closes.
+  Result := Assigned(FOnIndex) and FOnIndex(Worker);
+  if not Result then Worker.Free;
 end;
 
 procedure TLazGitFileList.BindActions(Row: TLazGitFileRow);
@@ -99,7 +107,8 @@ begin
   SetLength(Targets, Count);
   if Count = 0 then Exit;
   if (Sender = Clicked.OpenButton) and Assigned(FOnOpen) then FOnOpen(Targets)
-  else if (Sender = Clicked.IndexButton) and Assigned(FOnIndex) then FOnIndex(Targets, FStaged);
+  else if Sender = Clicked.IndexButton then
+    if not StartIndex(TIndexWorker.Create(FRoot, Targets, FStaged)) then Exit;
 end;
 
 // Refresh can move a path to a different row or remove it entirely.

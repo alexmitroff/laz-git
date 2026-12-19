@@ -41,11 +41,13 @@ type
     FError: string;
     function GetError: string;
   protected
+    function WriteIndex(out Output: string): Boolean; virtual;
     procedure Lookup; override;
   public
     constructor Create(const Root: string; const Targets: TFileStatuses; Unstage: Boolean);
     procedure FinishWrite;
     property Error: string read GetError;
+    property IndexUpdated: Boolean read FIndexUpdated;
   end;
 
 implementation
@@ -132,16 +134,16 @@ begin
   end;
 end;
 
-procedure TIndexWorker.Lookup;
+function TIndexWorker.WriteIndex(out Output: string): Boolean;
 var
   Args: TStringArray;
-  Output: string;
   Item: TFileStatus;
   Count: Integer;
   Code: Char;
 begin
   // Never issue a pathless reset: it would unstage the entire repository.
-  FError := 'No valid files selected for Git index update.';
+  Output := 'No valid files selected for Git index update.';
+  Result := False;
   if Length(FTargets) = 0 then Exit;
   if FUnstage then Args := ['--literal-pathspecs', 'reset', '-q', '--']
   else Args := ['--literal-pathspecs', 'add', '--'];
@@ -160,10 +162,17 @@ begin
     Inc(Count);
   end;
   SetLength(Args, Count);
+  Result := RunGit(FRoot, Args, '', Output);
+end;
+
+procedure TIndexWorker.Lookup;
+var
+  Output: string;
+begin
   if Length(FTargets) = 1 then FError := 'Could not update Git index for ' + FTargets[0].Path
   else FError := 'Could not update Git index for selected files.';
   try
-    FIndexUpdated := RunGit(FRoot, Args, '', Output);
+    FIndexUpdated := WriteIndex(Output);
     if FIndexUpdated then FError := ''
     else if Trim(Output) <> '' then FError := Trim(Output);
   except

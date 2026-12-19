@@ -29,7 +29,7 @@ function ReadRange(const Value: string; out First, Count: Integer): Boolean;
 implementation
 
 uses
-  Classes, SysUtils, StrUtils, uPlatform;
+  Classes, SysUtils, StrUtils;
 
 constructor TDiffWorker.Create(const FileName, Buffer: string);
 begin
@@ -85,7 +85,7 @@ end;
 
 procedure TDiffWorker.Lookup;
 var
-  Dir, Name, Original, Output, Temp: string;
+  Dir, Name, Original, Output: string;
   I, LineCount: Integer;
   Kind: TGutterChange;
 begin
@@ -111,17 +111,8 @@ begin
   end;
   if Terminated or (Original = FBuffer) then Exit;
 
-  // Only the committed blob goes into a private temporary file. Send edits on stdin.
-  Temp := WriteGitTempFile(Original);
-  try
-    // --no-index returns 1 when differences exist.
-    if RunGit(Dir, ['diff', '--no-index', '--no-color', '--no-ext-diff',
-      '--no-textconv', '--text', '--ignore-cr-at-eol', '--unified=0',
-      '--inter-hunk-context=0', '--', Temp, '-'], FBuffer, Output, 1) then
-      ParseDiff(Output);
-  finally
-    DeleteFile(Temp);
-  end;
+  if DiffText(Dir, Original, FBuffer, ['--ignore-cr-at-eol', '--unified=0',
+    '--inter-hunk-context=0'], Output) then ParseDiff(Output);
 end;
 
 end.

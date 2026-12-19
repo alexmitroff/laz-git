@@ -17,6 +17,17 @@ object LazGitDiffPreview: TLazGitDiffPreview
       ShowAccelChar = False
       ShowHint = True
     end
+    object LinesButton: TSpeedButton
+      Left = 520
+      Width = 184
+      Align = alRight
+      AutoSize = True
+      Caption = 'Stage Selected Lines'
+      Cursor = crHandPoint
+      Enabled = False
+      Flat = True
+      OnClick = ApplyLines
+    end
     object PreviousButton: TSpeedButton
       Left = 704
       Width = 32
@@ -65,6 +76,7 @@ object LazGitDiffPreview: TLazGitDiffPreview
       Top = 30
       Align = alClient
       ReadOnly = True
+      PopupMenu = DiffMenu
     end
   end
   object Divider: TSplitter
@@ -87,6 +99,15 @@ object LazGitDiffPreview: TLazGitDiffPreview
       Top = 30
       Align = alClient
       ReadOnly = True
+      PopupMenu = DiffMenu
+    end
+  end
+  object DiffMenu: TPopupMenu
+    OnPopup = PrepareMenu
+    object DiffMenuSelectedLines: TMenuItem
+      Caption = 'Stage Selected Lines'
+      Enabled = False
+      OnClick = ApplyLines
     end
   end
   object Completion: TTimer

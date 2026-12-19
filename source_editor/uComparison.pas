@@ -22,16 +22,19 @@ type
     Changed: Boolean;
   end;
   TComparisonLines = array of TComparisonLine;
+  TComparisonSnapshot = record
+    Before, After: string;
+    Rows: TComparisonLines;
+  end;
 
   TComparisonWorker = class(TGitWorker)
   private
     FRequest: TComparisonRequest;
     FOld, FNew: TStringList;
-    FRows: TComparisonLines;
+    FSnapshot: TComparisonSnapshot;
     FCount, FOldPos, FNewPos: Integer;
     function Blob(const Spec: string): string;
     procedure GetContents(out Before, After: string);
-    function Compare(const Before, After: string): string;
     procedure Append(OldCount, NewCount: Integer; Changed: Boolean);
     procedure AlignLines(const Patch: string);
   protected
@@ -41,7 +44,8 @@ type
     destructor Destroy; override;
     property OldLines: TStringList read FOld;
     property NewLines: TStringList read FNew;
-    property Rows: TComparisonLines read FRows;
+    property Snapshot: TComparisonSnapshot read FSnapshot;
+    property Rows: TComparisonLines read FSnapshot.Rows;
   end;
 
 implementation
@@ -102,21 +106,6 @@ begin
   end;
 end;
 
-function TComparisonWorker.Compare(const Before, After: string): string;
-var
-  Temp: string;
-begin
-  Temp := WriteGitTempFile(Before);
-  try
-    if not RunGit(FRequest.Root, ['diff', '--no-index', '--no-color', '--no-ext-diff',
-      '--no-textconv', '--text', '--unified=0', '--inter-hunk-context=0',
-      '--word-diff=porcelain', '--word-diff-regex=.', '--', Temp, '-'],
-      After, Result, 1) then raise EInOutError.Create('Cannot compare file versions');
-  finally
-    if not DeleteFile(Temp) then raise EInOutError.Create('Cannot remove temporary diff file');
-  end;
-end;
-
 procedure TComparisonWorker.Append(OldCount, NewCount: Integer; Changed: Boolean);
 var
   I: Integer;
@@ -127,17 +116,17 @@ begin
   for I := 1 to Max(OldCount, NewCount) do
   begin
     if Terminated then Exit;
-    Assert(FCount < Length(FRows));
-    FRows[FCount].Changed := Changed;
+    Assert(FCount < Length(Rows));
+    Rows[FCount].Changed := Changed;
     if I <= OldCount then
     begin
       Inc(FOldPos);
-      FRows[FCount].OldNumber := FOldPos;
+      Rows[FCount].OldNumber := FOldPos;
     end;
     if I <= NewCount then
     begin
       Inc(FNewPos);
-      FRows[FCount].NewNumber := FNewPos;
+      Rows[FCount].NewNumber := FNewPos;
     end;
     Inc(FCount);
   end;
@@ -234,7 +223,7 @@ var
   Offset, Stop, A, B, OldCount, NewCount: Integer;
   Left, Right: TWordCursor;
 begin
-  SetLength(FRows, FOld.Count + FNew.Count);
+  SetLength(FSnapshot.Rows, FOld.Count + FNew.Count);
   StartHunk(Left, FOld, 0, 0, 0, True);
   StartHunk(Right, FNew, 0, 0, 0, False);
   Offset := 1;
@@ -245,18 +234,18 @@ begin
     if Stop = 0 then Stop := Length(Patch) + 1;
     if (FCount > 0) and (Stop > Offset) then
       case Patch[Offset] of
-        '-': ConsumeRun(Left, FRows, Patch, Offset + 1, Stop, True);
-        '+': ConsumeRun(Right, FRows, Patch, Offset + 1, Stop, True);
+        '-': ConsumeRun(Left, Rows, Patch, Offset + 1, Stop, True);
+        '+': ConsumeRun(Right, Rows, Patch, Offset + 1, Stop, True);
         ' ': begin
-          ConsumeRun(Left, FRows, Patch, Offset + 1, Stop, False);
-          ConsumeRun(Right, FRows, Patch, Offset + 1, Stop, False);
+          ConsumeRun(Left, Rows, Patch, Offset + 1, Stop, False);
+          ConsumeRun(Right, Rows, Patch, Offset + 1, Stop, False);
         end;
       end;
     Line := Copy(Patch, Offset, Min(80, Stop - Offset));
     Offset := Stop + 1;
     if not StartsStr('@@ -', Line) then Continue;
-    FinishHunk(Left, FRows);
-    FinishHunk(Right, FRows);
+    FinishHunk(Left, Rows);
+    FinishHunk(Right, Rows);
     if not ReadRange(ExtractWord(2, Line, [' ']), A, OldCount) or
        not ReadRange(ExtractWord(3, Line, [' ']), B, NewCount) then
       raise EConvertError.Create('Invalid Git hunk header');
@@ -270,12 +259,12 @@ begin
     Append(OldCount, NewCount, True);
     if Terminated then Exit;
   end;
-  FinishHunk(Left, FRows);
-  FinishHunk(Right, FRows);
+  FinishHunk(Left, Rows);
+  FinishHunk(Right, Rows);
   if FOld.Count - FOldPos <> FNew.Count - FNewPos then
     raise EConvertError.Create('Incomplete Git diff');
   Append(FOld.Count - FOldPos, FNew.Count - FNewPos, False);
-  SetLength(FRows, FCount);
+  SetLength(FSnapshot.Rows, FCount);
 end;
 
 procedure TComparisonWorker.Lookup;
@@ -299,16 +288,20 @@ var
 begin
   GetContents(Before, After);
   if Terminated then Exit;
+  FSnapshot.Before := Before;
+  FSnapshot.After := After;
   Load(Before, FOld);
   Load(After, FNew);
   if Before = After then Patch := ''
   else if (FOld.Count = 0) or (FNew.Count = 0) then
   begin
-    SetLength(FRows, FOld.Count + FNew.Count);
+    SetLength(FSnapshot.Rows, FOld.Count + FNew.Count);
     Append(FOld.Count, FNew.Count, True);
     Exit;
   end
-  else Patch := Compare(Before, After);
+  else if not DiffText(FRequest.Root, Before, After, ['--unified=0', '--inter-hunk-context=0',
+    '--word-diff=porcelain', '--word-diff-regex=.'], Patch) then
+    raise EInOutError.Create('Cannot compare file versions');
   AlignLines(Patch);
 end;
 

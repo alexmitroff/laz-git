@@ -6,16 +6,21 @@ interface
 
 uses
   Classes, Controls, Forms, ExtCtrls, StdCtrls, Buttons, SynEdit, SynEditTypes,
-  SynEditMiscClasses, uComparison, uStatus;
+  SynEditMiscClasses, Menus, uComparison, uStatus, uFileList;
 
 type
   TLazGitDiffPreview = class(TFrame)
     Toolbar, OldPanel, NewPanel: TPanel;
     Title, OldTitle, NewTitle: TLabel;
     PreviousButton, NextButton, CloseButton: TSpeedButton;
+    LinesButton: TSpeedButton;
+    DiffMenu: TPopupMenu;
+    DiffMenuSelectedLines: TMenuItem;
     OldEdit, NewEdit: TSynEdit;
     Divider: TSplitter;
     Completion: TTimer;
+    procedure PrepareMenu(Sender: TObject);
+    procedure ApplyLines(Sender: TObject);
     procedure Navigate(Sender: TObject);
     procedure Dismiss(Sender: TObject);
     procedure DividerMoved(Sender: TObject);
@@ -23,10 +28,17 @@ type
   private
     FWorker: TComparisonWorker;
     FRequest: TComparisonRequest;
-    FRows: TComparisonLines;
+    FSnapshot: TComparisonSnapshot;
+    FSource: TLazGitFileList;
+    FWriting: TIndexWorker;
+    FSelection: TSynEdit;
     FPending, FScrolling: Boolean;
     FSplit: Double;
     FChange: Integer;
+    property Rows: TComparisonLines read FSnapshot.Rows;
+    function SelectedRows(out First, Last: Integer): Boolean;
+    procedure UpdateLineAction(Edit: TSynEdit);
+    procedure BindSource(Source: TLazGitFileList);
     procedure SetupEditor(Edit: TSynEdit);
     procedure Start;
     procedure Display;
@@ -37,20 +49,25 @@ type
     procedure FocusPreview(Data: PtrInt);
     procedure CloseTab(Data: PtrInt);
     procedure FitPanes(Sender: TObject);
-    procedure Preview(const Request: TComparisonRequest);
+    procedure ClearPreview;
+    procedure Preview(const Request: TComparisonRequest; Activate: Boolean);
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   end;
 
-procedure PreviewFile(const Root: string; const Item: TFileStatus; Staged, Selected: Boolean);
+procedure PreviewFile(Source: TLazGitFileList; const Root: string; const Item: TFileStatus;
+  Staged, Selected: Boolean);
+procedure DiffIndexFinished(Worker: TIndexWorker);
 
 implementation
 
 uses
   SysUtils, Math, Graphics, LCLType, SrcEditorIntf, EditorSyntaxHighlighterDef,
   SynEditHighlighter, SynEditMarkup, LazIDEIntf, ProjectIntf, Dialogs, uSettings,
-  SynGutterLineNumber, SynGutterLineOverview, uDiff, uGutter, uTheme, uWorkerResult;
+  SynGutterLineNumber, SynGutterLineOverview, uDiff, uGutter, uTheme, uWorkerResult, uLineIndex;
 
 {$R *.lfm}
 
@@ -151,6 +168,7 @@ begin
   if Assigned(SourceEditorManagerIntf) then
     if not SourceEditorManagerIntf.GetEditorControlSettings(Edit) then Edit.Color := clWindow;
   Edit.ReadOnly := True;
+  Edit.PopupMenu := DiffMenu;
   Edit.OnKeyDown := @KeyPressed;
   // The manager owns the markup. Paint it below native selections and search hits.
   Edit.MarkupManager.AddMarkUp(TDiffMarkup.Create(Edit), True);
@@ -184,6 +202,8 @@ end;
 
 procedure TLazGitDiffPreview.FocusChanged(Sender: TObject; LastControl: TControl);
 begin
+  if (Screen.ActiveControl = OldEdit) or (Screen.ActiveControl = NewEdit) then
+    UpdateLineAction(TSynEdit(Screen.ActiveControl));
   // The notebook focuses its own SynEdit when switching back to the diff tab.
   if Visible and (Screen.ActiveControl = Owner) then
     Application.QueueAsyncCall(@FocusPreview, 0);
@@ -230,18 +250,28 @@ begin
   Completion.Enabled := True;
 end;
 
-procedure TLazGitDiffPreview.Preview(const Request: TComparisonRequest);
+procedure TLazGitDiffPreview.ClearPreview;
 begin
-  Application.RemoveAsyncCalls(Self);
-  FRequest := Request;
-  FRows := nil;
+  FWriting := nil;
+  FSnapshot := Default(TComparisonSnapshot);
+  UpdateLineAction(nil);
   UpdateOverviews;
   OldEdit.Clear;
   NewEdit.Clear;
-  Title.Caption := 'Loading diff: ' + Request.Item.Path;
-  Title.Hint := Request.Item.Path;
   PreviousButton.Enabled := False;
   NextButton.Enabled := False;
+end;
+
+procedure TLazGitDiffPreview.Preview(const Request: TComparisonRequest; Activate: Boolean);
+begin
+  if Activate then Application.RemoveAsyncCalls(Self);
+  FRequest := Request;
+  ClearPreview;
+  if Request.Staged then LinesButton.Caption := 'Unstage Selected Lines'
+  else LinesButton.Caption := 'Stage Selected Lines';
+  DiffMenuSelectedLines.Caption := LinesButton.Caption;
+  Title.Caption := 'Loading diff: ' + Request.Item.Path;
+  Title.Hint := Request.Item.Path;
   if Request.Staged then
   begin
     OldTitle.Caption := 'HEAD';
@@ -253,10 +283,13 @@ begin
     if Request.HasBuffer then NewTitle.Caption := 'Working tree (unsaved)'
     else NewTitle.Caption := 'Working tree';
   end;
-  Show;
-  BringToFront;
-  FitPanes(nil);
-  if NewEdit.CanFocus then NewEdit.SetFocus;
+  if Activate then
+  begin
+    Show;
+    BringToFront;
+    FitPanes(nil);
+    if NewEdit.CanFocus then NewEdit.SetFocus;
+  end;
   if Assigned(FWorker) then
   begin
     FWorker.Terminate;
@@ -289,16 +322,16 @@ var
 begin
   Removed := nil;
   Added := nil;
-  if Length(FRows) > 0 then
+  if Length(Rows) > 0 then
   begin
     // Both panes use aligned display lines, including gaps on the opposite side.
-    SetLength(Removed, Length(FRows) + 1);
-    SetLength(Added, Length(FRows) + 1);
-    for I := 0 to High(FRows) do
+    SetLength(Removed, Length(Rows) + 1);
+    SetLength(Added, Length(Rows) + 1);
+    for I := 0 to High(Rows) do
     begin
-      if not FRows[I].Changed then Continue;
-      if FRows[I].OldNumber > 0 then Removed[I + 1] := [gcDeletedLine];
-      if FRows[I].NewNumber > 0 then Added[I + 1] := [gcAdded];
+      if not Rows[I].Changed then Continue;
+      if Rows[I].OldNumber > 0 then Removed[I + 1] := [gcDeletedLine];
+      if Rows[I].NewNumber > 0 then Added[I + 1] := [gcAdded];
     end;
   end;
   TLazGitGutter.SetOverview(OldEdit, Removed);
@@ -318,7 +351,7 @@ begin
     if Language <> IdeHighlighterNoneID then
       Syntax := IdeSyntaxHighlighters.SharedInstances[Language] as TSynCustomHighlighter;
   end;
-  FRows := FWorker.Rows;
+  FSnapshot := FWorker.Snapshot;
   FChange := -1;
   FScrolling := True;
   OldEdit.BeginUpdate;
@@ -326,7 +359,7 @@ begin
   try
     OldEdit.Highlighter := Syntax;
     NewEdit.Highlighter := Syntax;
-    for Row in FRows do
+    for Row in Rows do
     begin
       if Row.OldNumber = 0 then OldEdit.Lines.Add('')
       else OldEdit.Lines.Add(FWorker.OldLines[Row.OldNumber - 1]);
@@ -352,10 +385,10 @@ var
 begin
   if Sender = PreviousButton then Step := -1 else Step := 1;
   Index := FChange;
-  for I := 1 to Length(FRows) do
+  for I := 1 to Length(Rows) do
   begin
-    Index := (Index + Step + Length(FRows)) mod Length(FRows);
-    if not FRows[Index].Changed or ((Index > 0) and FRows[Index - 1].Changed) then Continue;
+    Index := (Index + Step + Length(Rows)) mod Length(Rows);
+    if not Rows[Index].Changed or ((Index > 0) and Rows[Index - 1].Changed) then Continue;
     FChange := Index;
     OldEdit.TopLine := Max(1, Index - 2);
     NewEdit.TopLine := OldEdit.TopLine;
@@ -368,6 +401,7 @@ var
   Source, Target: TSynEdit;
 begin
   if FScrolling or (csDestroying in ComponentState) then Exit;
+  if scSelection in Changes then UpdateLineAction(Sender as TSynEdit);
   if Changes * [scTopLine, scLeftChar] = [] then Exit;
   Source := Sender as TSynEdit;
   if Source = OldEdit then Target := NewEdit else Target := OldEdit;
@@ -400,14 +434,14 @@ begin
     for Row := FirstLine to LastLine do
     begin
       Line := ViewedTextBuffer.DisplayView.ViewToTextIndex(TopIndex + Row);
-      if (Line < 0) or (Line >= Length(View.FRows)) then Break;
-      if Role = gcrDeleted then Number := View.FRows[Line].OldNumber
-      else Number := View.FRows[Line].NewNumber;
+      if (Line < 0) or (Line >= Length(View.Rows)) then Break;
+      if Role = gcrDeleted then Number := View.Rows[Line].OldNumber
+      else Number := View.Rows[Line].NewNumber;
       if Row = CaretRow then Colors := MarkupInfoCurLineMerged
       else Colors := MarkupInfoInternal;
       Gutter.TextDrawer.SetForeColor(Colors.Foreground);
       Gutter.TextDrawer.Style := Colors.Style;
-      if (Number > 0) and View.FRows[Line].Changed then Gutter.TextDrawer.SetBackColor(Tint)
+      if (Number > 0) and View.Rows[Line].Changed then Gutter.TextDrawer.SetBackColor(Tint)
       else Gutter.TextDrawer.SetBackColor(Colors.Background);
       Text := '';
       if (Number > 0) and (ViewedTextBuffer.DisplayView.TextToViewIndex(Line).Top = TopIndex + Row) then
@@ -433,8 +467,8 @@ begin
   FBounds := nil;
   Edit := SynEdit as TSynEdit;
   View := Edit.Owner as TLazGitDiffPreview;
-  if (ARow < 1) or (ARow > Length(View.FRows)) then Exit;
-  Row := View.FRows[ARow - 1];
+  if (ARow < 1) or (ARow > Length(View.Rows)) then Exit;
+  Row := View.Rows[ARow - 1];
   if not Row.Changed then Exit;
   if Edit = View.OldEdit then
   begin
@@ -506,9 +540,127 @@ begin
   Result := Assigned(View.Parent);
 end;
 
-procedure PreviewFile(const Root: string; const Item: TFileStatus; Staged, Selected: Boolean);
+procedure TLazGitDiffPreview.BindSource(Source: TLazGitFileList);
+begin
+  if FSource = Source then Exit;
+  if Assigned(FSource) then FSource.RemoveFreeNotification(Self);
+  FSource := Source;
+  if Assigned(FSource) then FSource.FreeNotification(Self);
+end;
+
+procedure TLazGitDiffPreview.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  if (Operation = opRemove) and Assigned(FSource) and (AComponent = FSource) then
+  begin
+    FSource := nil;
+    FWriting := nil;
+    if not (csDestroying in ComponentState) then UpdateLineAction(nil);
+  end;
+  inherited Notification(AComponent, Operation);
+end;
+
+function TLazGitDiffPreview.SelectedRows(out First, Last: Integer): Boolean;
 var
-  Editor, Tab: TSourceEditorInterface;
+  I: Integer;
+begin
+  Result := False;
+  if not Assigned(FSource) or Assigned(FWriting)
+    or not Assigned(FSelection) or not FSelection.SelAvail then Exit;
+  First := FSelection.BlockBegin.Y - 1;
+  Last := FSelection.BlockEnd.Y - 1;
+  // A selection ending at the start of the next line excludes that line.
+  if (FSelection.BlockEnd.X = 1) and (FSelection.BlockEnd.Y > FSelection.BlockBegin.Y) then
+    Dec(Last);
+  Last := Min(Last, High(Rows));
+  if First < 0 then Exit;
+  for I := First to Last do
+    if Rows[I].Changed then Exit(True);
+end;
+
+procedure TLazGitDiffPreview.UpdateLineAction(Edit: TSynEdit);
+var
+  First, Last: Integer;
+begin
+  FSelection := Edit;
+  LinesButton.Enabled := SelectedRows(First, Last);
+  DiffMenuSelectedLines.Enabled := LinesButton.Enabled;
+end;
+
+procedure TLazGitDiffPreview.PrepareMenu(Sender: TObject);
+begin
+  if DiffMenu.PopupComponent is TSynEdit then UpdateLineAction(TSynEdit(DiffMenu.PopupComponent))
+  else UpdateLineAction(nil);
+end;
+
+procedure TLazGitDiffPreview.ApplyLines(Sender: TObject);
+var
+  First, Last: Integer;
+  Worker: TLineIndexWorker;
+begin
+  if not SelectedRows(First, Last) then Exit;
+  Worker := TLineIndexWorker.Create(FRequest, FSnapshot, First, Last);
+  if not FSource.StartIndex(Worker) then
+  begin
+    MessageDlg('Git', 'An index update is already in progress.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  FWriting := Worker;
+  UpdateLineAction(FSelection);
+end;
+
+procedure ReadEditorBuffer(var Request: TComparisonRequest);
+var
+  Editor: TSourceEditorInterface;
+begin
+  if Request.Staged then Exit;
+  Editor := SourceEditorManagerIntf.SourceEditorIntfWithFilename(
+    IncludeTrailingPathDelimiter(Request.Root) + Request.Item.Path);
+  Request.HasBuffer := Assigned(Editor) and Editor.Modified;
+  if Request.HasBuffer then Request.Buffer := Editor.SourceText
+  else Request.Buffer := '';
+end;
+
+procedure DiffIndexFinished(Worker: TIndexWorker);
+var
+  View: TLazGitDiffPreview;
+  Request: TComparisonRequest;
+  Item: TFileStatus;
+begin
+  if not (Worker is TLineIndexWorker) or (FindTab(View) = nil) then Exit;
+  if View.FWriting <> Worker then Exit;
+  View.FWriting := nil;
+  if not Worker.IndexUpdated then
+  begin
+    View.UpdateLineAction(View.FSelection);
+    Exit;
+  end;
+  Request := View.FRequest;
+  ReadEditorBuffer(Request);
+  if Worker.Success then
+    for Item in Worker.Files do
+      if (Item.Path = Request.Item.Path) and
+        ((Request.Staged and (Item.IndexCode <> ' ')) or
+        (not Request.Staged and (Item.WorkTreeCode <> ' '))) then
+      begin
+        Request.Item := Item;
+        View.Preview(Request, False);
+        Exit;
+      end;
+  if Worker.Success and Request.HasBuffer then
+  begin
+    Request.Item.WorkTreeCode := 'M';
+    View.Preview(Request, False);
+    Exit;
+  end;
+  View.ClearPreview;
+  if Worker.Success then View.Title.Caption := Request.Item.Path + ' — No text changes'
+  else View.Title.Caption := Request.Item.Path + ' — Refresh Changes';
+end;
+
+procedure PreviewFile(Source: TLazGitFileList; const Root: string; const Item: TFileStatus;
+  Staged, Selected: Boolean);
+var
+  Tab: TSourceEditorInterface;
   View: TLazGitDiffPreview;
   Request: TComparisonRequest;
 begin
@@ -525,17 +677,12 @@ begin
   Request.Root := Root;
   Request.Item := Item;
   Request.Staged := Staged;
-  if not Staged then
+  ReadEditorBuffer(Request);
+  if ActivateTab(Tab, View) then
   begin
-    Editor := SourceEditorManagerIntf.SourceEditorIntfWithFilename(
-      IncludeTrailingPathDelimiter(Root) + Item.Path);
-    if Assigned(Editor) and Editor.Modified then
-    begin
-      Request.HasBuffer := True;
-      Request.Buffer := Editor.SourceText;
-    end;
-  end;
-  if ActivateTab(Tab, View) then View.Preview(Request)
+    View.BindSource(Source);
+    View.Preview(Request, True);
+  end
   else MessageDlg('Git', 'Could not open the Git Diff tab.', mtError, [mbOK], 0);
 end;
 

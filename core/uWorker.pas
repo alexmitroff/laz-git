@@ -5,7 +5,7 @@ unit uWorker;
 interface
 
 uses
-  Classes, Process;
+  Classes, Process, SysUtils;
 
 const
   MaxGitOutputBytes = 16 * 1024 * 1024;
@@ -23,6 +23,8 @@ type
     procedure Lookup; virtual; abstract;
     function RunGit(const Dir: string; const Args: array of string;
       const Input: string; out Output: string; ExpectedExitCode: Integer = 0): Boolean;
+    function DiffText(const Dir, Before, After: string; const Options: TStringArray;
+      out Patch: string): Boolean;
   public
     property Terminated;
     function FailureMessage: string;
@@ -31,7 +33,25 @@ type
 implementation
 
 uses
-  SysUtils, uPlatform;
+  uPlatform;
+
+function TGitWorker.DiffText(const Dir, Before, After: string; const Options: TStringArray;
+  out Patch: string): Boolean;
+var
+  Temp: string;
+  Args: TStringArray;
+begin
+  // Only the original goes into a private temporary file. Send edits on stdin.
+  Temp := WriteGitTempFile(Before);
+  try
+    Args := ['diff', '--no-index', '--no-color', '--no-ext-diff', '--no-textconv', '--text'];
+    Args := Concat(Args, Options, ['--', Temp, '-']);
+    // --no-index returns 1 when differences exist.
+    Result := RunGit(Dir, Args, After, Patch, 1);
+  finally
+    if not DeleteFile(Temp) then raise EInOutError.Create('Cannot remove temporary diff file');
+  end;
+end;
 
 function TGitWorker.FailureMessage: string;
 begin

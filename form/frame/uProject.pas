@@ -39,7 +39,7 @@ type
     FStatusWorker: TStatusWorker;
     FIndexWorker: TIndexWorker;
     procedure OpenFiles(const Targets: TFileStatuses);
-    procedure UpdateIndex(const Targets: TFileStatuses; Unstage: Boolean);
+    function StartIndex(Worker: TIndexWorker): Boolean;
     procedure ApplyTheme(Sender: TObject; Restore: Boolean);
     procedure CheckStatus(Sender: TObject);
     procedure UpdateBranch(Sender: TObject);
@@ -54,7 +54,8 @@ type
 implementation
 
 uses
-  Controls, Dialogs, SysUtils, LazUTF8, LazIDEIntf, uIcons, uSettings, uTheme, uWorkerResult;
+  Controls, Dialogs, SysUtils, LazUTF8, LazIDEIntf, uIcons, uSettings, uTheme, uWorkerResult,
+  uDiffPreview;
 
 {$R *.lfm}
 
@@ -79,8 +80,8 @@ begin
   FProject.Branch.OnCaptionChanged := @UpdateBranch;
   UpdateBranch(nil);
   MessageBox.Text := FProject.CommitMessage;
-  StagedFiles.Configure(Project.Root, StagedHeading, @UpdateIndex, @OpenFiles);
-  ChangedFiles.Configure(Project.Root, ChangedHeading, @UpdateIndex, @OpenFiles);
+  StagedFiles.Configure(Project.Root, StagedHeading, @StartIndex, @OpenFiles);
+  ChangedFiles.Configure(Project.Root, ChangedHeading, @StartIndex, @OpenFiles);
   ApplyTheme(nil, False);
   GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   AutoSize := True;
@@ -159,10 +160,11 @@ begin
     MessageDlg('Git', 'No selected files exist in the working tree.', mtInformation, [mbOK], 0);
 end;
 
-procedure TLazGitProjectFrame.UpdateIndex(const Targets: TFileStatuses; Unstage: Boolean);
+function TLazGitProjectFrame.StartIndex(Worker: TIndexWorker): Boolean;
 begin
-  if not Assigned(FProject) or Assigned(FIndexWorker) then Exit;
-  FIndexWorker := TIndexWorker.Create(FProject.Root, Targets, Unstage);
+  Result := Assigned(FProject) and not Assigned(FIndexWorker);
+  if not Result then Exit;
+  FIndexWorker := Worker;
   StagedFiles.Enabled := False;
   ChangedFiles.Enabled := False;
   FIndexWorker.Start;
@@ -210,6 +212,8 @@ begin
       StagedFiles.UpdateFiles(FStatusWorker.Files);
       ChangedFiles.UpdateFiles(FStatusWorker.Files);
     end;
+    if FStatusWorker is TIndexWorker then
+      DiffIndexFinished(TIndexWorker(FStatusWorker));
   finally
     FreeAndNil(FStatusWorker);
   end;

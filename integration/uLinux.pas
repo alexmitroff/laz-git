@@ -15,6 +15,7 @@ type
 
   TLinuxGitFiles = class
   public
+    class function RegularMode(const Path: string): string; static;
     class function CreateTempFile(out FileName: string): THandle; static;
     class function ReadSnapshot(const Path: string; Limit: Integer): string; static;
   end;
@@ -48,6 +49,16 @@ implementation
 
 uses
   SysUtils, BaseUnix, Linux, Dynlibs;
+
+class function TLinuxGitFiles.RegularMode(const Path: string): string;
+var
+  Info: Stat;
+begin
+  Info := Default(Stat);
+  if (fpLStat(Path, Info) <> 0) or not fpS_ISREG(Info.st_mode) then
+    raise EInOutError.Create('Line staging requires a regular file.');
+  if (Info.st_mode and &100) <> 0 then Result := '100755' else Result := '100644';
+end;
 
 function MemFdCreate(Name: PChar; Flags: cuint): cint; cdecl; external 'c' name 'memfd_create';
 
