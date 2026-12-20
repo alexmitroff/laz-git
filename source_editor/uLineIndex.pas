@@ -19,10 +19,10 @@ type
     FTarget: TSnapshotLines;
     procedure CheckConversions;
     procedure CheckSource;
-    function IndexEntry: string;
+    function IndexBlobID(const Mode: string): string;
     procedure VerifyWrite(const Mode: string);
     function SelectedLines(out First, Stop: Integer): TSnapshotLines;
-    procedure CheckIndex(Creating: Boolean);
+    procedure CheckIndex(const Mode: string);
     function MakePatch(const Mode: string; Creating: Boolean): string;
   protected
     function WriteIndex(out Output: string): Boolean; override;
@@ -39,6 +39,7 @@ uses
   Classes, SysUtils, Math, uWorker, uPlatform;
 
 const
+  IndexChanged = 'Git index changed. Reopen the diff and select the lines again.';
   IntentError = 'Cannot stage selected lines in an intent-to-add file. Stage the whole file first.';
 
 function LineStagingError(const Item: TFileStatus; Staged: Boolean): string;
@@ -153,24 +154,15 @@ procedure TLineIndexWorker.CheckSource;
 var
   Path, Entry: string;
 begin
-  Path := FItem.Path;
   if FUnstageLines then
   begin
-    if FItem.IndexCode in ['R', 'C'] then Path := FItem.OriginalPath;
-    if FItem.IndexCode = 'A' then
-    begin
-      // HEAD may be unborn. A staged addition must still be absent from it.
-      if not RunGit(FRoot, ['cat-file', '--batch-check', '-z'], 'HEAD:' + Path + #0, Entry)
-        or (Entry <> 'HEAD:' + Path + ' missing'#10) then
-        raise EInOutError.Create('HEAD changed. Reopen the diff.');
-      Exit;
-    end;
-    if not RunGit(FRoot, ['--literal-pathspecs', 'ls-tree', '-z', 'HEAD', '--', Path], '', Entry)
+    if not RunGit(FRoot, ['cat-file', '-z', '--batch-check=%(objectmode) %(objectname) %(objecttype)'],
+      FSnapshot.HeadSpec + #0, Entry)
       or (Entry <> FSnapshot.HeadEntry) then
       raise EInOutError.Create('HEAD changed. Reopen the diff.');
     Exit;
   end;
-  Path := IncludeTrailingPathDelimiter(FRoot) + Path;
+  Path := IncludeTrailingPathDelimiter(FRoot) + FItem.Path;
   if FItem.WorkTreeCode = 'D' then
   begin
     if TGitFilePlatform.Missing(Path) then Exit;
@@ -179,25 +171,28 @@ begin
   raise EInOutError.Create('Working file changed. Reopen the diff.');
 end;
 
-function TLineIndexWorker.IndexEntry: string;
+// An absent path has no ID. Otherwise require exactly one stage-zero record.
+function TLineIndexWorker.IndexBlobID(const Mode: string): string;
+var
+  Entry: string;
 begin
   if (FItem.Path = '') or not RunGit(FRoot,
-    ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', FItem.Path], '', Result) then
+    ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', FItem.Path], '', Entry) then
     raise EInOutError.Create('Cannot check the Git index.');
+  if Entry = '' then Exit('');
+  Result := Copy(Entry, 8, Pos(#9, Entry) - 10);
+  if (Result = '') or (Entry <> Mode + ' ' + Result + ' 0'#9 + FItem.Path + #0) then
+    raise EInOutError.Create(IndexChanged);
 end;
 
-procedure TLineIndexWorker.CheckIndex(Creating: Boolean);
+procedure TLineIndexWorker.CheckIndex(const Mode: string);
 var
-  Entry, Added, Mode: string;
+  Added: string;
 begin
-  Entry := IndexEntry;
-  if Creating and (Entry = '') then Entry := FSnapshot.HeadEntry
-  else if Creating or (FSnapshot.IndexID = '') or
-    (Entry <> FSnapshot.IndexMode + ' ' + FSnapshot.IndexID + ' 0'#9 + FItem.Path + #0) then
-    raise EInOutError.Create('Git index changed. Reopen the diff and select the lines again.');
-  Mode := Copy(Entry, 1, 6);
-  if ((Mode <> '100644') and (Mode <> '100755')) or (Pos(#0, Entry) <> Length(Entry)) then
+  if (Mode <> '100644') and (Mode <> '100755') then
     raise EInOutError.Create('Line staging requires a regular file.');
+  if IndexBlobID(Mode) <> FSnapshot.IndexID then
+    raise EInOutError.Create(IndexChanged);
   // A stale preview of an empty tracked file can have the same blob ID as intent-to-add.
   if not FUnstageLines and (Length(FSnapshot.Base) = 0) then
   begin
@@ -302,7 +297,7 @@ end;
 
 procedure TLineIndexWorker.VerifyWrite(const Mode: string);
 var
-  Entry, ID, Data: string;
+  ID, Data: string;
   Offset: Integer;
 
   procedure Match(const Lines: TSnapshotLines; First, Stop: Integer);
@@ -320,11 +315,9 @@ var
   end;
 
 begin
-  Entry := IndexEntry;
-  if FRemoving and (Entry = '') then Exit;
-  ID := Copy(Entry, 8, Pos(#9, Entry) - 10);
-  if FRemoving or (ID = '') or (Entry <> Mode + ' ' + ID + ' 0'#9 + FItem.Path + #0)
-    or not RunGit(FRoot, ['cat-file', 'blob', ID], '', Data) then
+  ID := IndexBlobID(Mode);
+  if FRemoving and (ID = '') then Exit;
+  if FRemoving or (ID = '') or not RunGit(FRoot, ['cat-file', 'blob', ID], '', Data) then
     raise EInOutError.Create('Unexpected index entry.');
   Offset := 0;
   Match(FSnapshot.Base, 0, FStart);
@@ -348,7 +341,7 @@ begin
   if Creating then Mode := Copy(FSnapshot.HeadEntry, 1, 6);
   Patch := MakePatch(Mode, Creating);
   CheckSource;
-  CheckIndex(Creating);
+  CheckIndex(Mode);
   Result := RunGit(FRoot, ['apply', '--cached', '--whitespace=nowarn'], Patch, Output);
   if Result then
     try

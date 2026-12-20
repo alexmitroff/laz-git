@@ -15,6 +15,7 @@ begin
   Request.Item.Path := ParamStr(1);
   Request.Staged := ParamStr(2) = 'unstage';
   Request.Item.IndexCode := ParamStr(3)[1];
+  if Request.Item.IndexCode in ['R', 'C'] then Request.Item.OriginalPath := ParamStr(7);
   Request.Item.WorkTreeCode := ParamStr(3)[2];
   Request.HasBuffer := ParamStr(6) = 'buffer';
   if Request.HasBuffer then Request.Buffer := ParamStr(7);

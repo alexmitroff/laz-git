@@ -26,7 +26,7 @@ type
   TComparisonLines = array of TComparisonLine;
   TSnapshotLines = array of string;
   TComparisonSnapshot = record
-    IndexID, IndexMode, HeadEntry, Disk, Eol: string;
+    IndexID, IndexMode, HeadSpec, HeadEntry, Disk, Eol: string;
     AmbiguousEol: Boolean;
     Base, Other: TSnapshotLines;
     Rows: TComparisonLines;
@@ -113,10 +113,13 @@ begin
   After := '';
   if FRequest.Staged then
   begin
-    if Code <> 'A' then
+    FSnapshot.HeadSpec := 'HEAD:' + Path;
+    // A staged addition must still be absent, even when HEAD is unborn.
+    if Code = 'A' then FSnapshot.HeadEntry := FSnapshot.HeadSpec + ' missing'#10
+    else
     begin
-      Before := Blob('HEAD:' + Path, Mode, ID);
-      FSnapshot.HeadEntry := Mode + ' blob ' + ID + #9 + Path + #0;
+      Before := Blob(FSnapshot.HeadSpec, Mode, ID);
+      FSnapshot.HeadEntry := Mode + ' ' + ID + ' blob'#10;
     end;
     if Code <> 'D' then After := Blob(':0:' + Item.Path, FSnapshot.IndexMode, FSnapshot.IndexID);
   end

@@ -15,6 +15,10 @@ index_is() {
 }
 printf 'one\ntwo\nthree' > "$file"
 git --literal-pathspecs add -- "$file"
+# An addition can be partly unstaged before the first commit.
+../lines "$file" unstage 'A ' 2 2
+index_is $'one\nthree'
+git --literal-pathspecs add -- "$file"
 git -c user.name=test -c user.email=test@example.com commit -qm base
 printf 'ONE\r\nTWO\r\nTHREE' > "$file"
 cp -- "$file" ../original
@@ -124,6 +128,7 @@ reject() {
 reject 'Working file changed' shift stage MM 1 1 disk
 reject 'Git index changed' shift stage MM 1 1 mode
 reject 'HEAD changed' shift unstage MM 2 2 head
+reject 'HEAD changed' shift unstage 'A ' 1 1
 reject 'No changed lines' shift stage MM 2 2
 for attr in filter=custom working-tree-encoding=UTF-8 ident; do
   printf 'shift %s\n' "$attr" > .gitattributes
@@ -186,6 +191,13 @@ chmod +x ../git
 if PATH="$tmp:$PATH" ../lines normalized stage AM 2 2 2> ../error; then exit 1; fi
 grep -q 'Git index updated, but verification failed' ../error
 index_is $'first\nsecond\n'
+
+# Validate the original HEAD path and update only the renamed index path.
+file=$'new\tname'
+git mv shifted "$file"
+../lines "$file" unstage 'R ' 19 19 rename shifted
+git show ":$file" | cmp - <(seq 30 | sed '27d')
+[[ -z $(git ls-files -- shifted) ]]
 
 id=$(git rev-parse :shift)
 printf '100644 %s 2\tconflict\n100644 %s 3\tconflict\n' "$id" "$id" | git update-index --index-info
