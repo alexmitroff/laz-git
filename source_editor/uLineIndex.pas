@@ -14,8 +14,10 @@ type
     FSnapshot: TComparisonSnapshot;
     FFirst, FLast: Integer;
     FUnstageLines: Boolean;
+    procedure CheckSource;
+    function IndexEntry: string;
     function SelectedLines(out First, Stop: Integer): TSnapshotLines;
-    function CheckIndex(Creating: Boolean): string;
+    procedure CheckIndex(Creating: Boolean);
     function MakePatch(const Mode: string; Creating: Boolean): string;
   protected
     function WriteIndex(out Output: string): Boolean; override;
@@ -29,7 +31,7 @@ function LineStagingError(const Item: TFileStatus; Staged: Boolean): string;
 implementation
 
 uses
-  Classes, SysUtils, Math, uWorker;
+  Classes, SysUtils, Math, uWorker, uPlatform;
 
 const
   IntentError = 'Cannot stage selected lines in an intent-to-add file. Stage the whole file first.';
@@ -101,23 +103,54 @@ begin
     Result[Count - 1] := Result[Count - 1] + FSnapshot.Eol;
 end;
 
-function TLineIndexWorker.CheckIndex(Creating: Boolean): string;
+procedure TLineIndexWorker.CheckSource;
 var
-  Entry, Added: string;
+  Path, Entry: string;
+begin
+  Path := FItem.Path;
+  if FUnstageLines then
+  begin
+    if FItem.IndexCode in ['R', 'C'] then Path := FItem.OriginalPath;
+    if FItem.IndexCode = 'A' then
+    begin
+      // HEAD may be unborn. A staged addition must still be absent from it.
+      if not RunGit(FRoot, ['cat-file', '--batch-check', '-z'], 'HEAD:' + Path + #0, Entry)
+        or (Entry <> 'HEAD:' + Path + ' missing'#10) then
+        raise EInOutError.Create('HEAD changed. Reopen the diff.');
+      Exit;
+    end;
+    if not RunGit(FRoot, ['--literal-pathspecs', 'ls-tree', '-z', 'HEAD', '--', Path], '', Entry)
+      or (Entry <> FSnapshot.HeadEntry) then
+      raise EInOutError.Create('HEAD changed. Reopen the diff.');
+    Exit;
+  end;
+  Path := IncludeTrailingPathDelimiter(FRoot) + Path;
+  if FItem.WorkTreeCode = 'D' then
+  begin
+    if TGitFilePlatform.Missing(Path) then Exit;
+  end
+  else if TGitFilePlatform.ReadSnapshot(Path, MaxGitOutputBytes) = FSnapshot.Disk then Exit;
+  raise EInOutError.Create('Working file changed. Reopen the diff.');
+end;
+
+function TLineIndexWorker.IndexEntry: string;
 begin
   if (FItem.Path = '') or not RunGit(FRoot,
-    ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', FItem.Path], '', Entry) then
+    ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', FItem.Path], '', Result) then
     raise EInOutError.Create('Cannot check the Git index.');
-  if Creating and (Entry = '') then
-  begin
-    if not RunGit(FRoot, ['--literal-pathspecs', 'ls-tree', '-z', 'HEAD', '--', FItem.Path],
-      '', Entry) then raise EInOutError.Create('Cannot read the original file mode.');
-  end
+end;
+
+procedure TLineIndexWorker.CheckIndex(Creating: Boolean);
+var
+  Entry, Added, Mode: string;
+begin
+  Entry := IndexEntry;
+  if Creating and (Entry = '') then Entry := FSnapshot.HeadEntry
   else if Creating or (FSnapshot.IndexID = '') or
-    (Entry <> Copy(Entry, 1, 6) + ' ' + FSnapshot.IndexID + ' 0'#9 + FItem.Path + #0) then
+    (Entry <> FSnapshot.IndexMode + ' ' + FSnapshot.IndexID + ' 0'#9 + FItem.Path + #0) then
     raise EInOutError.Create('Git index changed. Reopen the diff and select the lines again.');
-  Result := Copy(Entry, 1, 6);
-  if ((Result <> '100644') and (Result <> '100755')) or (Pos(#0, Entry) <> Length(Entry)) then
+  Mode := Copy(Entry, 1, 6);
+  if ((Mode <> '100644') and (Mode <> '100755')) or (Pos(#0, Entry) <> Length(Entry)) then
     raise EInOutError.Create('Line staging requires a regular file.');
   // A stale preview of an empty tracked file can have the same blob ID as intent-to-add.
   if not FUnstageLines and (Length(FSnapshot.Base) = 0) then
@@ -237,7 +270,7 @@ end;
 function TLineIndexWorker.WriteIndex(out Output: string): Boolean;
 var
   Creating: Boolean;
-  Patch: string;
+  Patch, Mode: string;
   Args: TStringArray;
 begin
   Output := LineStagingError(FItem, FUnstageLines);
@@ -245,7 +278,11 @@ begin
   if (FFirst < 0) or (FLast < FFirst) or (FLast > High(FSnapshot.Rows)) then
     raise EConvertError.Create('Invalid line selection');
   Creating := FUnstageLines and (FItem.IndexCode = 'D');
-  Patch := MakePatch(CheckIndex(Creating), Creating);
+  Mode := FSnapshot.IndexMode;
+  if Creating then Mode := Copy(FSnapshot.HeadEntry, 1, 6);
+  Patch := MakePatch(Mode, Creating);
+  CheckSource;
+  CheckIndex(Creating);
   Args := ['apply', '--cached', '--whitespace=nowarn'];
   if FUnstageLines then Args := Concat(Args, ['--reverse']);
   Result := RunGit(FRoot, Args, Patch, Output);

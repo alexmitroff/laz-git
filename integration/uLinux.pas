@@ -15,6 +15,7 @@ type
 
   TLinuxGitFiles = class
   public
+    class function Missing(const Path: string): Boolean; static;
     class function CreateTempFile(out FileName: string): THandle; static;
     class function ReadSnapshot(const Path: string; Limit: Integer): string; static;
   end;
@@ -105,6 +106,14 @@ begin
   end;
 end;
 
+class function TLinuxGitFiles.Missing(const Path: string): Boolean;
+var
+  Info: Stat;
+begin
+  Info := Default(Stat);
+  Result := (fpLStat(Path, Info) <> 0) and (fpGetErrno = ESysENOENT);
+end;
+
 class function TLinuxGitFiles.ReadSnapshot(const Path: string; Limit: Integer): string;
 var
   FD: cint;
@@ -128,6 +137,8 @@ begin
       if Count <= 0 then raise EInOutError.Create('Cannot read working tree file');
       Inc(Offset, Count);
     end;
+    if (fpFStat(FD, Info) <> 0) or (Info.st_size <> Offset) then
+      raise EInOutError.Create('Working file changed during read.');
   finally
     fpClose(FD);
   end;

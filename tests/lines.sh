@@ -95,3 +95,43 @@ git add "$file"
 printf 'first\nsecond' > "$file"
 ../lines "$file" stage ' M' 2 2
 index_is $'first\nsecond'
+
+file=shift
+printf 'A\nB\nC\nD\nE\n' > shift
+git add shift
+git -c user.name=test -c user.email=test@example.com commit -qm shift -- shift
+sed -i '2s/$/-staged/' shift
+git add shift
+sed -i '1i X
+3,4s/$/-edited/' shift
+cp shift ../original
+other=$(git ls-files -s -- insert)
+../lines shift stage MM 4 4
+index_is $'A\nB-staged\nC-edited\nD\nE\n'
+cmp shift ../original
+[[ $(git ls-files -s -- insert) == "$other" ]]
+git diff --cached -- shift | grep -q '^+C-edited'
+git diff -- shift | grep -q '^+D-edited'
+
+reject() {
+  local expected=$1 before
+  shift
+  before=$(git ls-files -s)
+  if ../lines "$@" 2> ../error; then exit 1; fi
+  grep -q "$expected" ../error
+  [[ $(git ls-files -s) == "$before" ]]
+}
+reject 'Working file changed' shift stage MM 1 1 disk
+reject 'Git index changed' shift stage MM 1 1 mode
+reject 'HEAD changed' shift unstage MM 2 2 head
+reject 'No changed lines' shift stage MM 2 2
+touch .git/index.lock
+reject 'index.lock' shift stage MM 1 1
+rm .git/index.lock
+../lines shift stage MM 4 4 buffer $'A\nB-staged\nC-edited\nunsaved\nE\n'
+index_is $'A\nB-staged\nC-edited\nunsaved\nE\n'
+cmp shift ../original
+
+id=$(git rev-parse :shift)
+printf '100644 %s 2\tconflict\n100644 %s 3\tconflict\n' "$id" "$id" | git update-index --index-info
+reject 'Unresolved conflict' conflict stage ' U' 1 1

@@ -16,6 +16,8 @@ begin
   Request.Staged := ParamStr(2) = 'unstage';
   Request.Item.IndexCode := ParamStr(3)[1];
   Request.Item.WorkTreeCode := ParamStr(3)[2];
+  Request.HasBuffer := ParamStr(6) = 'buffer';
+  if Request.HasBuffer then Request.Buffer := ParamStr(7);
   Diff := TComparisonWorker.Create(Request);
   try
     Diff.Start;
@@ -26,6 +28,9 @@ begin
     Diff.Free;
   end;
   if ParamStr(6) = 'stale' then Snapshot.IndexID := StringOfChar('0', Length(Snapshot.IndexID));
+  if ParamStr(6) = 'mode' then Snapshot.IndexMode := '100755';
+  if ParamStr(6) = 'disk' then Snapshot.Disk := 'previous version';
+  if ParamStr(6) = 'head' then Snapshot.HeadEntry := 'previous version';
   WriteLines := TLineIndexWorker.Create(Request, Snapshot, StrToInt(ParamStr(4)) - 1,
     StrToInt(ParamStr(5)) - 1);
   try

@@ -245,7 +245,6 @@ procedure TLazGitDiffPreview.Start;
 begin
   FPending := False;
   FWorker := TComparisonWorker.Create(FRequest);
-  FRequest.Buffer := '';
   FWorker.Start;
   Completion.Enabled := True;
 end;
@@ -596,12 +595,24 @@ begin
   else UpdateLineAction(nil);
 end;
 
+procedure ReadEditorBuffer(var Request: TComparisonRequest); forward;
+
 procedure TLazGitDiffPreview.ApplyLines(Sender: TObject);
 var
   First, Last: Integer;
   Worker: TLineIndexWorker;
+  Current: TComparisonRequest;
 begin
   if not SelectedRows(First, Last) then Exit;
+  Current := FRequest;
+  ReadEditorBuffer(Current);
+  if (Current.HasBuffer <> FRequest.HasBuffer) or (Current.Revision <> FRequest.Revision)
+    or (Current.Buffer <> FRequest.Buffer) then
+  begin
+    Preview(Current, False);
+    MessageDlg('Git', 'Editor changed. Review the refreshed diff.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
   Worker := TLineIndexWorker.Create(FRequest, FSnapshot, First, Last);
   if not FSource.StartIndex(Worker) then
   begin
@@ -620,6 +631,9 @@ begin
   Editor := SourceEditorManagerIntf.SourceEditorIntfWithFilename(
     IncludeTrailingPathDelimiter(Request.Root) + Request.Item.Path);
   Request.HasBuffer := Assigned(Editor) and Editor.Modified;
+  Request.Revision := 0;
+  if Assigned(Editor) and (Editor.EditorControl is TCustomSynEdit) then
+    Request.Revision := TCustomSynEdit(Editor.EditorControl).ChangeStamp;
   if Request.HasBuffer then Request.Buffer := Editor.SourceText
   else Request.Buffer := '';
 end;
@@ -633,11 +647,6 @@ begin
   if not (Worker is TLineIndexWorker) or (FindTab(View) = nil) then Exit;
   if View.FWriting <> Worker then Exit;
   View.FWriting := nil;
-  if not Worker.IndexUpdated then
-  begin
-    View.UpdateLineAction(View.FSelection);
-    Exit;
-  end;
   Request := View.FRequest;
   ReadEditorBuffer(Request);
   if Worker.Success then
@@ -650,7 +659,9 @@ begin
         View.Preview(Request, False);
         Exit;
       end;
-  if Worker.Success and Request.HasBuffer then
+  if Worker.Success and (Request.HasBuffer or
+    (Request.Staged and (Request.Item.IndexCode = 'M')) or
+    (not Request.Staged and (Request.Item.WorkTreeCode = 'M'))) then
   begin
     Request.Item.WorkTreeCode := 'M';
     View.Preview(Request, False);

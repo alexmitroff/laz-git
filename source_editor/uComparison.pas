@@ -12,6 +12,7 @@ type
     Root, Buffer: string;
     Item: TFileStatus;
     Staged, HasBuffer: Boolean;
+    Revision: Int64;
   end;
 
   // Alternating start and exclusive end columns in SynEdit's one-based UTF-8 bytes.
@@ -25,7 +26,7 @@ type
   TComparisonLines = array of TComparisonLine;
   TSnapshotLines = array of string;
   TComparisonSnapshot = record
-    IndexID, Eol: string;
+    IndexID, IndexMode, HeadEntry, Disk, Eol: string;
     Base, Other: TSnapshotLines;
     Rows: TComparisonLines;
   end;
@@ -36,8 +37,7 @@ type
     FOld, FNew: TStringList;
     FSnapshot: TComparisonSnapshot;
     FCount, FOldPos, FNewPos: Integer;
-    function Blob(const Spec: string): string;
-    function IndexBlob(const Path: string): string;
+    function Blob(const Spec: string; out Mode, ID: string): string;
     procedure GetContents(out Before, After: string);
     procedure Append(OldCount, NewCount: Integer; Changed: Boolean);
     procedure AlignLines(const Patch: string);
@@ -76,34 +76,30 @@ begin
   FNew.Free;
 end;
 
-function TComparisonWorker.Blob(const Spec: string): string;
-begin
-  if not RunGit(FRequest.Root, ['cat-file', 'blob', Spec], '', Result) then
-    raise EInOutError.Create('Cannot read ' + Spec + '. Refresh Changes and try again.');
-end;
-
-function TComparisonWorker.IndexBlob(const Path: string): string;
+function TComparisonWorker.Blob(const Spec: string; out Mode, ID: string): string;
 var
   Response: string;
   HeaderEnd, Separator, Size: Integer;
 begin
   // One lookup returns the ID and exact bytes together. NUL input permits multiline paths.
-  if not RunGit(FRequest.Root, ['cat-file', '--batch', '-z'], ':0:' + Path + #0, Response) then
-    raise EInOutError.Create('Cannot resolve index version of ' + Path);
+  if not RunGit(FRequest.Root, ['cat-file', '-z',
+    '--batch=%(objectmode) %(objectname) %(objecttype) %(objectsize)'], Spec + #0, Response) then
+    raise EInOutError.Create('Cannot read ' + Spec + ': ' + Trim(Response));
   HeaderEnd := Pos(#10, Response);
   Separator := Pos(' blob ', Response);
-  if (Separator < 2) or (HeaderEnd <= Separator + 6) or
+  if (Separator < 9) or (HeaderEnd <= Separator + 6) or
     not TryStrToInt(Copy(Response, Separator + 6, HeaderEnd - Separator - 6), Size) or
     (Size < 0) or (Size <> Length(Response) - HeaderEnd - 1) or not Response.EndsWith(#10) then
-    raise EInOutError.Create('Cannot read index version of ' + Path + '. Refresh Changes and try again.');
-  FSnapshot.IndexID := Copy(Response, 1, Separator - 1);
+    raise EInOutError.Create('Cannot read ' + Spec + '. Refresh Changes and try again.');
+  Mode := Copy(Response, 1, 6);
+  ID := Copy(Response, 8, Separator - 8);
   Result := Copy(Response, HeaderEnd + 1, Size);
 end;
 
 procedure TComparisonWorker.GetContents(out Before, After: string);
 var
   Item: TFileStatus;
-  Path: string;
+  Path, Mode, ID: string;
   Code: Char;
 begin
   Item := FRequest.Item;
@@ -114,17 +110,22 @@ begin
   After := '';
   if FRequest.Staged then
   begin
-    if Code <> 'A' then Before := Blob('HEAD:' + Path);
-    if Code <> 'D' then After := IndexBlob(Item.Path);
+    if Code <> 'A' then
+    begin
+      Before := Blob('HEAD:' + Path, Mode, ID);
+      FSnapshot.HeadEntry := Mode + ' blob ' + ID + #9 + Path + #0;
+    end;
+    if Code <> 'D' then After := Blob(':0:' + Item.Path, FSnapshot.IndexMode, FSnapshot.IndexID);
   end
   else
   begin
     if Code = 'U' then raise EInOutError.Create('Unresolved conflict: no single index version');
-    if Code <> '?' then Before := IndexBlob(Path);
+    if Code <> '?' then Before := Blob(':0:' + Path, FSnapshot.IndexMode, FSnapshot.IndexID);
     if Code = 'D' then Exit;
-    if FRequest.HasBuffer then After := FRequest.Buffer
-    else After := TGitFilePlatform.ReadSnapshot(
+    FSnapshot.Disk := TGitFilePlatform.ReadSnapshot(
       IncludeTrailingPathDelimiter(FRequest.Root) + Item.Path, MaxGitOutputBytes);
+    After := FSnapshot.Disk;
+    if FRequest.HasBuffer then After := FRequest.Buffer;
   end;
 end;
 
