@@ -36,7 +36,7 @@ begin
   try
     WriteLines.Start;
     WriteLines.WaitFor;
-    if not WriteLines.IndexUpdated or not WriteLines.Success then
+    if not WriteLines.IndexUpdated or not WriteLines.Success or (WriteLines.Error <> '') then
       raise Exception.Create(WriteLines.Error);
   finally
     WriteLines.Free;

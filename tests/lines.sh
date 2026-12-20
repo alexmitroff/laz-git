@@ -156,6 +156,18 @@ printf 'first\r\nsecond\r\n' > normalized
 ../lines normalized stage AM 1 1
 index_is $'first\n'
 
+# A failed post-write read must not report that the write failed.
+export REAL_GIT=$(command -v git)
+cat > ../git <<'EOF'
+#!/bin/sh
+if [ "$1" = cat-file ] && [ "$2" = blob ]; then exit 1; fi
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x ../git
+if PATH="$tmp:$PATH" ../lines normalized stage AM 2 2 2> ../error; then exit 1; fi
+grep -q 'Git index updated, but verification failed' ../error
+index_is $'first\nsecond\n'
+
 id=$(git rev-parse :shift)
 printf '100644 %s 2\tconflict\n100644 %s 3\tconflict\n' "$id" "$id" | git update-index --index-info
 reject 'Unresolved conflict' conflict stage ' U' 1 1

@@ -41,6 +41,7 @@ type
     FError: string;
     function GetError: string;
   protected
+    FVerificationError: string;
     function WriteIndex(out Output: string): Boolean; virtual;
     procedure Lookup; override;
   public
@@ -132,6 +133,9 @@ begin
     if Result <> '' then Result := LineEnding + Result;
     Result := 'Git index updated, but the file list could not be refreshed.' + Result;
   end;
+  if FVerificationError <> '' then
+    Result := Trim('Git index updated, but verification failed: ' + FVerificationError +
+      LineEnding + Result);
 end;
 
 function TIndexWorker.WriteIndex(out Output: string): Boolean;

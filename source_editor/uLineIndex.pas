@@ -14,9 +14,13 @@ type
     FSnapshot: TComparisonSnapshot;
     FFirst, FLast: Integer;
     FUnstageLines: Boolean;
+    FRemoving: Boolean;
+    FStart, FStop: Integer;
+    FTarget: TSnapshotLines;
     procedure CheckConversions;
     procedure CheckSource;
     function IndexEntry: string;
+    procedure VerifyWrite(const Mode: string);
     function SelectedLines(out First, Stop: Integer): TSnapshotLines;
     procedure CheckIndex(Creating: Boolean);
     function MakePatch(const Mode: string; Creating: Boolean): string;
@@ -282,29 +286,59 @@ end;
 function TLineIndexWorker.MakePatch(const Mode: string; Creating: Boolean): string;
 var
   A, B: string;
-  Target: TSnapshotLines;
-  First, Stop: Integer;
-  Removing: Boolean;
 begin
-  Target := SelectedLines(First, Stop);
-  Removing := (First = 0) and (Stop = Length(FSnapshot.Base)) and (Length(Target) = 0)
+  FTarget := SelectedLines(FStart, FStop);
+  FRemoving := (FStart = 0) and (FStop = Length(FSnapshot.Base)) and (Length(FTarget) = 0)
     and ((FUnstageLines and (FItem.IndexCode = 'A')) or
     (not FUnstageLines and (FItem.WorkTreeCode = 'D')));
   A := QuotedPath('a/', FItem.Path);
   B := QuotedPath('b/', FItem.Path);
   Result := 'diff --git ' + A + ' ' + B + #10;
-  if Removing and FUnstageLines then
+  if FRemoving and FUnstageLines then
   begin
     Result := Result + 'new file mode ' + Mode + #10;
     A := '/dev/null';
   end
-  else if Creating or Removing then
+  else if Creating or FRemoving then
   begin
     Result := Result + 'deleted file mode ' + Mode + #10;
     B := '/dev/null';
   end;
   Result := Result + '--- ' + A + #10'+++ ' + B + #10 +
-    BuildHunk(FSnapshot.Base, Target, First, Stop, FUnstageLines);
+    BuildHunk(FSnapshot.Base, FTarget, FStart, FStop, FUnstageLines);
+end;
+
+procedure TLineIndexWorker.VerifyWrite(const Mode: string);
+var
+  Entry, ID, Data: string;
+  Offset: Integer;
+
+  procedure Match(const Lines: TSnapshotLines; First, Stop: Integer);
+  var
+    I, Size: Integer;
+  begin
+    for I := First to Stop - 1 do
+    begin
+      Size := Length(Lines[I]);
+      if (Size > Length(Data) - Offset) or
+        not CompareMem(@Data[Offset + 1], @Lines[I][1], Size) then
+        raise EInOutError.Create('Unexpected index contents.');
+      Inc(Offset, Size);
+    end;
+  end;
+
+begin
+  Entry := IndexEntry;
+  if FRemoving and (Entry = '') then Exit;
+  ID := Copy(Entry, 8, Pos(#9, Entry) - 10);
+  if FRemoving or (ID = '') or (Entry <> Mode + ' ' + ID + ' 0'#9 + FItem.Path + #0)
+    or not RunGit(FRoot, ['cat-file', 'blob', ID], '', Data) then
+    raise EInOutError.Create('Unexpected index entry.');
+  Offset := 0;
+  Match(FSnapshot.Base, 0, FStart);
+  Match(FTarget, 0, Length(FTarget));
+  Match(FSnapshot.Base, FStop, Length(FSnapshot.Base));
+  if Offset <> Length(Data) then raise EInOutError.Create('Unexpected index size.');
 end;
 
 function TLineIndexWorker.WriteIndex(out Output: string): Boolean;
@@ -327,6 +361,12 @@ begin
   Args := ['apply', '--cached', '--whitespace=nowarn'];
   if FUnstageLines then Args := Concat(Args, ['--reverse']);
   Result := RunGit(FRoot, Args, Patch, Output);
+  if Result then
+    try
+      VerifyWrite(Mode);
+    except
+      on E: Exception do FVerificationError := E.Message;
+    end;
 end;
 
 end.
