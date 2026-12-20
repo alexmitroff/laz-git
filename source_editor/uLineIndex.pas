@@ -24,10 +24,25 @@ type
       First, Last: Integer);
   end;
 
+function LineStagingError(const Item: TFileStatus; Staged: Boolean): string;
+
 implementation
 
 uses
-  Classes, SysUtils, Math, uPlatform, uWorker;
+  Classes, SysUtils, Math, uWorker;
+
+const
+  IntentError = 'Cannot stage selected lines in an intent-to-add file. Stage the whole file first.';
+
+function LineStagingError(const Item: TFileStatus; Staged: Boolean): string;
+begin
+  Result := '';
+  if Staged then Exit;
+  case Item.WorkTreeCode of
+    '?': Result := 'Cannot stage selected lines in an untracked file. Stage the whole file first.';
+    'A': Result := IntentError;
+  end;
+end;
 
 constructor TLineIndexWorker.Create(const Request: TComparisonRequest;
   const Snapshot: TComparisonSnapshot; First, Last: Integer);
@@ -88,15 +103,13 @@ end;
 
 function TLineIndexWorker.CheckIndex(Creating: Boolean): string;
 var
-  Entry: string;
+  Entry, Added: string;
 begin
   if (FItem.Path = '') or not RunGit(FRoot,
     ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', FItem.Path], '', Entry) then
     raise EInOutError.Create('Cannot check the Git index.');
   if Creating and (Entry = '') then
   begin
-    if not FUnstageLines then
-      Exit(TGitFilePlatform.RegularMode(IncludeTrailingPathDelimiter(FRoot) + FItem.Path));
     if not RunGit(FRoot, ['--literal-pathspecs', 'ls-tree', '-z', 'HEAD', '--', FItem.Path],
       '', Entry) then raise EInOutError.Create('Cannot read the original file mode.');
   end
@@ -106,6 +119,14 @@ begin
   Result := Copy(Entry, 1, 6);
   if ((Result <> '100644') and (Result <> '100755')) or (Pos(#0, Entry) <> Length(Entry)) then
     raise EInOutError.Create('Line staging requires a regular file.');
+  // A stale preview of an empty tracked file can have the same blob ID as intent-to-add.
+  if not FUnstageLines and (Length(FSnapshot.Base) = 0) then
+  begin
+    if not RunGit(FRoot, ['--literal-pathspecs', 'diff-files', '--name-only', '-z',
+      '--diff-filter=A', '--', FItem.Path], '', Added) then
+      raise EInOutError.Create('Cannot check intent-to-add status.');
+    if Added <> '' then raise EInOutError.Create(IntentError);
+  end;
 end;
 
 function QuotedPath(const Prefix, Path: string): string;
@@ -199,7 +220,7 @@ begin
   A := QuotedPath('a/', FItem.Path);
   B := QuotedPath('b/', FItem.Path);
   Result := 'diff --git ' + A + ' ' + B + #10;
-  if (Creating and not FUnstageLines) or (Removing and FUnstageLines) then
+  if Removing and FUnstageLines then
   begin
     Result := Result + 'new file mode ' + Mode + #10;
     A := '/dev/null';
@@ -219,10 +240,11 @@ var
   Patch: string;
   Args: TStringArray;
 begin
+  Output := LineStagingError(FItem, FUnstageLines);
+  if Output <> '' then Exit(False);
   if (FFirst < 0) or (FLast < FFirst) or (FLast > High(FSnapshot.Rows)) then
     raise EConvertError.Create('Invalid line selection');
-  Creating := (FUnstageLines and (FItem.IndexCode = 'D')) or
-    (not FUnstageLines and (FItem.WorkTreeCode = '?'));
+  Creating := FUnstageLines and (FItem.IndexCode = 'D');
   Patch := MakePatch(CheckIndex(Creating), Creating);
   Args := ['apply', '--cached', '--whitespace=nowarn'];
   if FUnstageLines then Args := Concat(Args, ['--reverse']);

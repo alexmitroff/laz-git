@@ -31,17 +31,30 @@ cmp -- "$file" ../original
 
 printf 'first\nsecond\nthird\n' > new
 chmod +x new
-../lines new stage ' ?' 2 2
-[[ $(git show :new) == second ]]
+if ../lines new stage ' ?' 2 2 2> ../error; then exit 1; fi
+grep -q 'untracked file' ../error
+[[ -z $(git ls-files new) ]]
+git add new
+../lines new unstage 'A ' 1 1
+[[ $(git show :new) == $'second\nthird' ]]
 [[ $(git ls-files --stage new) == 100755* ]]
-../lines new unstage AM 1 1
+../lines new unstage AM 1 2
 [[ -z $(git ls-files new) ]]
 [[ $(wc -l < new) == 3 ]]
 
 printf 'intent\nsecond\n' > intent
 git add -N intent
-../lines intent stage ' A' 1 1
-[[ $(git show :intent) == intent ]]
+for status in ' A' ' M'; do
+  if ../lines intent stage "$status" 1 1 2> ../error; then exit 1; fi
+  grep -q 'intent-to-add file' ../error
+  [[ $(git status --porcelain=v1 -- intent) == ' A intent' ]]
+done
+
+touch empty
+git add empty
+printf 'first\nsecond\n' > empty
+../lines empty stage AM 1 1
+[[ $(git show :empty) == first ]]
 
 git --literal-pathspecs reset -q -- "$file"
 rm -- "$file"

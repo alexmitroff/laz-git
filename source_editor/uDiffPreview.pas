@@ -270,6 +270,9 @@ begin
   if Request.Staged then LinesButton.Caption := 'Unstage Selected Lines'
   else LinesButton.Caption := 'Stage Selected Lines';
   DiffMenuSelectedLines.Caption := LinesButton.Caption;
+  LinesButton.Hint := LineStagingError(Request.Item, Request.Staged);
+  LinesButton.ShowHint := LinesButton.Hint <> '';
+  DiffMenuSelectedLines.Hint := LinesButton.Hint;
   Title.Caption := 'Loading diff: ' + Request.Item.Path;
   Title.Hint := Request.Item.Path;
   if Request.Staged then
@@ -566,6 +569,7 @@ begin
   Result := False;
   if not Assigned(FSource) or Assigned(FWriting)
     or not Assigned(FSelection) or not FSelection.SelAvail then Exit;
+  if LineStagingError(FRequest.Item, FRequest.Staged) <> '' then Exit;
   First := FSelection.BlockBegin.Y - 1;
   Last := FSelection.BlockEnd.Y - 1;
   // A selection ending at the start of the next line excludes that line.
