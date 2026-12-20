@@ -148,6 +148,25 @@ index_is $'\xef\xbb\xbfunsaved\nnext\n'
 printf 'first\r\nsecond\n' > bom
 reject 'Mixed or unsupported' bom stage AM 1 1
 
+# Compare the first staged line of an empty tracked file with Git's clean conversion.
+file=conversion
+check_conversion() {
+  git config core.autocrlf "$1"
+  printf 'conversion %s\n' "$2" > .gitattributes
+  : > conversion
+  git add conversion
+  printf 'first\r\nsecond\r\n' > conversion
+  ../lines conversion stage AM 1 1
+  [[ $(git rev-parse :conversion) == "$(printf 'first\r\n' | git hash-object --stdin --path=conversion)" ]]
+}
+for setting in off no 0 true input; do
+  check_conversion "$setting" ''
+done
+check_conversion false 'text -crlf'
+check_conversion false 'text=auto -crlf'
+check_conversion true '-text crlf'
+check_conversion false 'crlf=input'
+
 file=normalized
 printf 'normalized text eol=crlf\n' > .gitattributes
 touch normalized

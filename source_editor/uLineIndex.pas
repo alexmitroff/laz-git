@@ -114,7 +114,7 @@ const
   EolValue = 14;
   CrlfValue = 17;
 var
-  Data, AutoCRLF: string;
+  Data, AutoCRLF, TextAttr: string;
   Fields: TStringArray;
   I: Integer;
   Normalize: Boolean;
@@ -130,17 +130,20 @@ begin
   for I := 0 to 2 do
     if (Fields[I * 3 + 2] <> 'unspecified') and (Fields[I * 3 + 2] <> 'unset') then
       raise EConvertError.Create('Unsupported Git attribute: ' + Fields[I * 3 + 1]);
-  Normalize := (Fields[TextValue] = 'set') or (Fields[TextValue] = 'auto') or
-    (Fields[EolValue] = 'lf') or (Fields[EolValue] = 'crlf') or
-    (Fields[CrlfValue] = 'set') or (Fields[CrlfValue] = 'input');
-  if (Fields[TextValue] = 'unset') or (Fields[CrlfValue] = 'unset') then Normalize := False
+  // Git consults the legacy crlf attribute only when text is unspecified.
+  TextAttr := Fields[TextValue];
+  if TextAttr = 'unspecified' then TextAttr := Fields[CrlfValue];
+  Normalize := (TextAttr = 'set') or (TextAttr = 'auto') or (TextAttr = 'input') or
+    (Fields[EolValue] = 'lf') or (Fields[EolValue] = 'crlf');
+  if TextAttr = 'unset' then Normalize := False
   else if (Length(FSnapshot.Base) = 0) and not Normalize then
   begin
-    if not RunGit(FRoot, ['config', '--default=false', '--get', 'core.autocrlf'], '', AutoCRLF) then
+    if not RunGit(FRoot, ['config', '--type=bool-or-str', '--default=false',
+      '--get', 'core.autocrlf'], '', AutoCRLF) then
       raise EInOutError.Create('Cannot check Git line endings.');
     Normalize := not SameText(Trim(AutoCRLF), 'false');
   end;
-  if Normalize and (FSnapshot.Eol = #13#10) and (Fields[TextValue] <> 'auto') then
+  if Normalize and (FSnapshot.Eol = #13#10) and (TextAttr <> 'auto') then
     raise EConvertError.Create('Index line endings conflict with Git attributes.');
   if (Length(FSnapshot.Base) = 0) and not Normalize and (Length(FSnapshot.Other) > 0)
     and FSnapshot.Other[0].EndsWith(#13#10) then FSnapshot.Eol := #13#10;
