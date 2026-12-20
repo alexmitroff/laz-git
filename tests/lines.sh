@@ -125,12 +125,36 @@ reject 'Working file changed' shift stage MM 1 1 disk
 reject 'Git index changed' shift stage MM 1 1 mode
 reject 'HEAD changed' shift unstage MM 2 2 head
 reject 'No changed lines' shift stage MM 2 2
+for attr in filter=custom working-tree-encoding=UTF-8 ident; do
+  printf 'shift %s\n' "$attr" > .gitattributes
+  reject 'Unsupported Git attribute' shift stage MM 1 1
+done
+rm .gitattributes
 touch .git/index.lock
 reject 'index.lock' shift stage MM 1 1
 rm .git/index.lock
 ../lines shift stage MM 4 4 buffer $'A\nB-staged\nC-edited\nunsaved\nE\n'
 index_is $'A\nB-staged\nC-edited\nunsaved\nE\n'
 cmp shift ../original
+
+file=bom
+printf '\xef\xbb\xbfold\nnext\n' > bom
+git add bom
+printf '\xef\xbb\xbfnew\r\nnext\r\n' > bom
+../lines bom stage AM 1 1
+index_is $'\xef\xbb\xbfnew\nnext\n'
+../lines bom stage AM 1 1 buffer $'unsaved\nnext\n'
+index_is $'\xef\xbb\xbfunsaved\nnext\n'
+printf 'first\r\nsecond\n' > bom
+reject 'Mixed or unsupported' bom stage AM 1 1
+
+file=normalized
+printf 'normalized text eol=crlf\n' > .gitattributes
+touch normalized
+git add normalized
+printf 'first\r\nsecond\r\n' > normalized
+../lines normalized stage AM 1 1
+index_is $'first\n'
 
 id=$(git rev-parse :shift)
 printf '100644 %s 2\tconflict\n100644 %s 3\tconflict\n' "$id" "$id" | git update-index --index-info

@@ -27,6 +27,7 @@ type
   TSnapshotLines = array of string;
   TComparisonSnapshot = record
     IndexID, IndexMode, HeadEntry, Disk, Eol: string;
+    AmbiguousEol: Boolean;
     Base, Other: TSnapshotLines;
     Rows: TComparisonLines;
   end;
@@ -97,6 +98,8 @@ begin
 end;
 
 procedure TComparisonWorker.GetContents(out Before, After: string);
+const
+  UTF8Bom = #$EF#$BB#$BF;
 var
   Item: TFileStatus;
   Path, Mode, ID: string;
@@ -125,7 +128,13 @@ begin
     FSnapshot.Disk := TGitFilePlatform.ReadSnapshot(
       IncludeTrailingPathDelimiter(FRequest.Root) + Item.Path, MaxGitOutputBytes);
     After := FSnapshot.Disk;
-    if FRequest.HasBuffer then After := FRequest.Buffer;
+    if FRequest.HasBuffer then
+    begin
+      After := FRequest.Buffer;
+      // Lazarus can omit the file signature from SourceText.
+      if FSnapshot.Disk.StartsWith(UTF8Bom) and not After.StartsWith(UTF8Bom) then
+        After := UTF8Bom + After;
+    end;
   end;
 end;
 
@@ -320,12 +329,29 @@ begin
   Text := Normalized;
 end;
 
+function AmbiguousEol(const Text: string): Boolean;
+var
+  I: Integer;
+  LF, CRLF: Boolean;
+begin
+  LF := False;
+  CRLF := False;
+  for I := 1 to Length(Text) do
+    case Text[I] of
+      #13: if (I = Length(Text)) or (Text[I + 1] <> #10) then Exit(True);
+      #10: if (I > 1) and (Text[I - 1] = #13) then CRLF := True else LF := True;
+    end;
+  Result := LF and CRLF;
+end;
+
 procedure TComparisonWorker.Lookup;
 var
   Before, After, Patch: string;
 begin
   GetContents(Before, After);
   if Terminated then Exit;
+  FSnapshot.AmbiguousEol := AmbiguousEol(Before) or AmbiguousEol(After)
+    or (FRequest.HasBuffer and AmbiguousEol(FSnapshot.Disk));
   FSnapshot.Eol := #10;
   if Pos(#13#10, Before) > 0 then FSnapshot.Eol := #13#10;
   if FRequest.Staged then

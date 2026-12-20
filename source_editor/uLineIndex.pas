@@ -14,6 +14,7 @@ type
     FSnapshot: TComparisonSnapshot;
     FFirst, FLast: Integer;
     FUnstageLines: Boolean;
+    procedure CheckConversions;
     procedure CheckSource;
     function IndexEntry: string;
     function SelectedLines(out First, Stop: Integer): TSnapshotLines;
@@ -88,7 +89,7 @@ begin
     if Number = 0 then Continue;
     if Row.Changed then Piece := FSnapshot.Other[Number - 1]
     else Piece := FSnapshot.Base[Row.IndexStart];
-    if Row.Changed and not FUnstageLines and (Length(FSnapshot.Base) > 0)
+    if Row.Changed and not FUnstageLines
       and Piece.EndsWith(#10) then
     begin
       if Piece.EndsWith(#13#10) then SetLength(Piece, Length(Piece) - 2)
@@ -101,6 +102,45 @@ begin
   SetLength(Result, Count);
   if (Count > 0) and (Stop < Length(FSnapshot.Base)) and not Result[Count - 1].EndsWith(#10) then
     Result[Count - 1] := Result[Count - 1] + FSnapshot.Eol;
+end;
+
+procedure TLineIndexWorker.CheckConversions;
+const
+  // Each check-attr record contains path, attribute name, then value.
+  TextValue = 11;
+  EolValue = 14;
+  CrlfValue = 17;
+var
+  Data, AutoCRLF: string;
+  Fields: TStringArray;
+  I: Integer;
+  Normalize: Boolean;
+begin
+  if FSnapshot.AmbiguousEol then
+    raise EConvertError.Create('Mixed or unsupported line endings. Stage the whole file.');
+  if FUnstageLines or (FItem.WorkTreeCode = 'D') then Exit;
+  if not RunGit(FRoot, ['check-attr', '-z', 'filter', 'working-tree-encoding', 'ident',
+    'text', 'eol', 'crlf', '--', FItem.Path], '', Data) then
+    raise EInOutError.Create('Cannot check Git attributes: ' + Trim(Data));
+  Fields := Data.Split([#0]);
+  if Length(Fields) <> 19 then raise EConvertError.Create('Invalid Git attributes.');
+  for I := 0 to 2 do
+    if (Fields[I * 3 + 2] <> 'unspecified') and (Fields[I * 3 + 2] <> 'unset') then
+      raise EConvertError.Create('Unsupported Git attribute: ' + Fields[I * 3 + 1]);
+  Normalize := (Fields[TextValue] = 'set') or (Fields[TextValue] = 'auto') or
+    (Fields[EolValue] = 'lf') or (Fields[EolValue] = 'crlf') or
+    (Fields[CrlfValue] = 'set') or (Fields[CrlfValue] = 'input');
+  if (Fields[TextValue] = 'unset') or (Fields[CrlfValue] = 'unset') then Normalize := False
+  else if (Length(FSnapshot.Base) = 0) and not Normalize then
+  begin
+    if not RunGit(FRoot, ['config', '--default=false', '--get', 'core.autocrlf'], '', AutoCRLF) then
+      raise EInOutError.Create('Cannot check Git line endings.');
+    Normalize := not SameText(Trim(AutoCRLF), 'false');
+  end;
+  if Normalize and (FSnapshot.Eol = #13#10) and (Fields[TextValue] <> 'auto') then
+    raise EConvertError.Create('Index line endings conflict with Git attributes.');
+  if (Length(FSnapshot.Base) = 0) and not Normalize and (Length(FSnapshot.Other) > 0)
+    and FSnapshot.Other[0].EndsWith(#13#10) then FSnapshot.Eol := #13#10;
 end;
 
 procedure TLineIndexWorker.CheckSource;
@@ -278,6 +318,7 @@ begin
   if (FFirst < 0) or (FLast < FFirst) or (FLast > High(FSnapshot.Rows)) then
     raise EConvertError.Create('Invalid line selection');
   Creating := FUnstageLines and (FItem.IndexCode = 'D');
+  CheckConversions;
   Mode := FSnapshot.IndexMode;
   if Creating then Mode := Copy(FSnapshot.HeadEntry, 1, 6);
   Patch := MakePatch(Mode, Creating);
