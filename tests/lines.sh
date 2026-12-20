@@ -52,3 +52,33 @@ index_is $'one\nthree'
 ../lines "$file" unstage 'D ' 1 2
 index_is $'one\ntwo\n'
 [[ ! -e $file ]]
+
+# Prior additions shift display rows, not the patch's index coordinates.
+file=shifted
+seq 30 > "$file"
+git add "$file"
+git -c user.name=test -c user.email=test@example.com commit -qm shifted -- "$file"
+sed -i '2i extra' "$file"
+sed -i '16s/.*/changed/;20s/.*/also changed/;28d' "$file"
+../lines "$file" stage ' M' 16 20
+git show ":$file" | cmp - <(seq 30 | sed '15s/.*/changed/;19s/.*/also changed/')
+../lines "$file" unstage MM 15 15
+git show ":$file" | cmp - <(seq 30 | sed '19s/.*/also changed/')
+../lines "$file" stage MM 28 28
+git show ":$file" | cmp - <(seq 30 | sed '19s/.*/also changed/;27d')
+
+# Inserting into the middle of an addition must use the real index neighbors.
+file=insert
+printf 'a\r\nb\r\nc\r\n' > "$file"
+git add "$file"
+printf 'a\nb\none\ntwo\nthree\nc\n' > "$file"
+../lines "$file" stage ' M' 4 4
+index_is $'a\r\nb\r\ntwo\r\nc\r\n'
+
+# Selecting just the appended line must terminate the previous line.
+file=append
+printf 'first' > "$file"
+git add "$file"
+printf 'first\nsecond' > "$file"
+../lines "$file" stage ' M' 2 2
+index_is $'first\nsecond'

@@ -14,9 +14,9 @@ type
     FSnapshot: TComparisonSnapshot;
     FFirst, FLast: Integer;
     FUnstageLines: Boolean;
-    function MergeLines: string;
-    function CheckIndex(const Base: string; Creating: Boolean): string;
-    function MakePatch(const Base, Target, Mode: string; Creating, Removing: Boolean): string;
+    function SelectedLines(out First, Stop: Integer): TSnapshotLines;
+    function CheckIndex(Creating: Boolean): string;
+    function MakePatch(const Mode: string; Creating: Boolean): string;
   protected
     function WriteIndex(out Output: string): Boolean; override;
   public
@@ -27,7 +27,7 @@ type
 implementation
 
 uses
-  Classes, SysUtils, StrUtils, uPlatform, uWorker;
+  Classes, SysUtils, Math, uPlatform, uWorker;
 
 constructor TLineIndexWorker.Create(const Request: TComparisonRequest;
   const Snapshot: TComparisonSnapshot; First, Last: Integer);
@@ -40,62 +40,55 @@ begin
   FLast := Last;
 end;
 
-// Read the exact snapshot, including a possible missing final newline.
-function TakeLine(const Text: string; var Offset: Integer; Number: Integer): string;
+// Replace the half-open index interval [First, Stop) with the selected side.
+function TLineIndexWorker.SelectedLines(out First, Stop: Integer): TSnapshotLines;
 var
-  Stop: Integer;
-begin
-  if Number = 0 then Exit('');
-  if Offset > Length(Text) then raise EConvertError.Create('Incomplete diff snapshot');
-  Stop := PosEx(#10, Text, Offset);
-  if Stop = 0 then Stop := Length(Text);
-  Result := Copy(Text, Offset, Stop - Offset + 1);
-  Offset := Stop + 1;
-end;
-
-function TLineIndexWorker.MergeLines: string;
-var
-  OldPos, NewPos, I: Integer;
-  Left, Right, Piece, Eol: string;
-  Buffer: TStringStream;
+  I, Number, Count: Integer;
   Row: TComparisonLine;
-  Selected, NeedsBreak: Boolean;
+  Piece: string;
 begin
-  OldPos := 1;
-  NewPos := 1;
-  NeedsBreak := False;
-  Eol := #10;
-  if Pos(#13#10, FSnapshot.Before) > 0 then Eol := #13#10;
-  Buffer := TStringStream.Create('');
-  try
-    for I := 0 to High(FSnapshot.Rows) do
-    begin
-      Row := FSnapshot.Rows[I];
-      Left := TakeLine(FSnapshot.Before, OldPos, Row.OldNumber);
-      Right := TakeLine(FSnapshot.After, NewPos, Row.NewNumber);
-      Selected := Row.Changed and (I >= FFirst) and (I <= FLast);
-      if Selected xor FUnstageLines then Piece := Right else Piece := Left;
-      if Piece = '' then Continue;
-      if Selected and not FUnstageLines and (FSnapshot.Before <> '') and Piece.EndsWith(#10) then
-      begin
-        if Piece.EndsWith(#13#10) then SetLength(Piece, Length(Piece) - 2)
-        else SetLength(Piece, Length(Piece) - 1);
-        Piece := Piece + Eol;
-      end;
-      if NeedsBreak then Buffer.WriteString(Eol);
-      Buffer.WriteString(Piece);
-      NeedsBreak := not Piece.EndsWith(#10);
-    end;
-    Result := Buffer.DataString;
-  finally
-    Buffer.Free;
+  while (FFirst <= FLast) and not FSnapshot.Rows[FFirst].Changed do Inc(FFirst);
+  if FFirst > FLast then raise EConvertError.Create('No changed lines selected.');
+  while not FSnapshot.Rows[FLast].Changed do Dec(FLast);
+  First := FSnapshot.Rows[FFirst].IndexStart;
+  if FLast = High(FSnapshot.Rows) then Stop := Length(FSnapshot.Base)
+  else Stop := FSnapshot.Rows[FLast + 1].IndexStart;
+  Result := nil;
+  SetLength(Result, FLast - FFirst + 2);
+  Count := 0;
+  // Appending after an unterminated line also changes its line ending.
+  if (First > 0) and (First = Length(FSnapshot.Base)) and
+    not FSnapshot.Base[First - 1].EndsWith(#10) then
+  begin
+    Dec(First);
+    Result[0] := FSnapshot.Base[First] + FSnapshot.Eol;
+    Inc(Count);
   end;
-  if Length(Result) > MaxGitOutputBytes then raise EConvertError.Create('Selected changes too large');
+  for I := FFirst to FLast do
+  begin
+    Row := FSnapshot.Rows[I];
+    if FUnstageLines then Number := Row.OldNumber else Number := Row.NewNumber;
+    if Number = 0 then Continue;
+    if Row.Changed then Piece := FSnapshot.Other[Number - 1]
+    else Piece := FSnapshot.Base[Row.IndexStart];
+    if Row.Changed and not FUnstageLines and (Length(FSnapshot.Base) > 0)
+      and Piece.EndsWith(#10) then
+    begin
+      if Piece.EndsWith(#13#10) then SetLength(Piece, Length(Piece) - 2)
+      else SetLength(Piece, Length(Piece) - 1);
+      Piece := Piece + FSnapshot.Eol;
+    end;
+    Result[Count] := Piece;
+    Inc(Count);
+  end;
+  SetLength(Result, Count);
+  if (Count > 0) and (Stop < Length(FSnapshot.Base)) and not Result[Count - 1].EndsWith(#10) then
+    Result[Count - 1] := Result[Count - 1] + FSnapshot.Eol;
 end;
 
-function TLineIndexWorker.CheckIndex(const Base: string; Creating: Boolean): string;
+function TLineIndexWorker.CheckIndex(Creating: Boolean): string;
 var
-  Entry, Current: string;
+  Entry: string;
 begin
   if (FItem.Path = '') or not RunGit(FRoot,
     ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', FItem.Path], '', Entry) then
@@ -107,8 +100,8 @@ begin
     if not RunGit(FRoot, ['--literal-pathspecs', 'ls-tree', '-z', 'HEAD', '--', FItem.Path],
       '', Entry) then raise EInOutError.Create('Cannot read the original file mode.');
   end
-  else if Creating or (Entry = '') or not RunGit(FRoot,
-    ['cat-file', 'blob', ':0:' + FItem.Path], '', Current) or (Current <> Base) then
+  else if Creating or (FSnapshot.IndexID = '') or
+    (Entry <> Copy(Entry, 1, 6) + ' ' + FSnapshot.IndexID + ' 0'#9 + FItem.Path + #0) then
     raise EInOutError.Create('Git index changed. Reopen the diff and select the lines again.');
   Result := Copy(Entry, 1, 6);
   if ((Result <> '100644') and (Result <> '100755')) or (Pos(#0, Entry) <> Length(Entry)) then
@@ -131,50 +124,109 @@ begin
   Result := Result + '"';
 end;
 
-function TLineIndexWorker.MakePatch(const Base, Target, Mode: string;
-  Creating, Removing: Boolean): string;
+procedure WriteRange(Buffer: TMemoryStream; Prefix: Char; const Lines: TSnapshotLines;
+  First, Stop: Integer);
+const
+  MissingNewline = #10'\ No newline at end of file'#10;
 var
-  Patch, A, B: string;
-  Offset: Integer;
+  I: Integer;
 begin
-  // Full context prevents a repeated line from matching at a different offset.
-  if not DiffText(FRoot, Base, Target, ['--unified=50000'], Patch) then
-    raise EInOutError.Create('Cannot build a patch for the selected lines.');
-  Offset := Pos(#10'@@ -', Patch);
-  if Offset = 0 then raise EConvertError.Create('Missing Git patch header');
+  for I := First to Stop - 1 do
+  begin
+    if Lines[I] = '' then raise EConvertError.Create('Incomplete diff snapshot');
+    Buffer.WriteBuffer(Prefix, 1);
+    Buffer.WriteBuffer(Lines[I][1], Length(Lines[I]));
+    if not Lines[I].EndsWith(#10) then
+      Buffer.WriteBuffer(MissingNewline[1], Length(MissingNewline));
+    if Buffer.Size > MaxGitOutputBytes then raise EConvertError.Create('Selected patch too large');
+  end;
+end;
+
+function HunkRange(Start, Count: Integer): string;
+begin
+  // Empty ranges point to the line before the insertion.
+  Result := IntToStr(Start + Ord(Count > 0)) + ',' + IntToStr(Count);
+end;
+
+function BuildHunk(const Base, Target: TSnapshotLines; First, Stop: Integer;
+  Reverse: Boolean): string;
+const
+  Context = 3;
+var
+  Start, Limit, Extra: Integer;
+  IndexRange, TargetRange, Header: string;
+  Buffer: TMemoryStream;
+begin
+  Start := Max(0, First - Context);
+  Limit := Min(Length(Base), Stop + Context);
+  Extra := First - Start + Limit - Stop;
+  IndexRange := HunkRange(Start, Stop - First + Extra);
+  TargetRange := HunkRange(Start, Length(Target) + Extra);
+  Buffer := TMemoryStream.Create;
+  try
+    WriteRange(Buffer, ' ', Base, Start, First);
+    if Reverse then
+    begin
+      Header := '@@ -' + TargetRange + ' +' + IndexRange + ' @@'#10;
+      WriteRange(Buffer, '-', Target, 0, Length(Target));
+      WriteRange(Buffer, '+', Base, First, Stop);
+    end
+    else
+    begin
+      Header := '@@ -' + IndexRange + ' +' + TargetRange + ' @@'#10;
+      WriteRange(Buffer, '-', Base, First, Stop);
+      WriteRange(Buffer, '+', Target, 0, Length(Target));
+    end;
+    WriteRange(Buffer, ' ', Base, Stop, Limit);
+    SetString(Result, PChar(Buffer.Memory), Buffer.Size);
+    Result := Header + Result;
+  finally
+    Buffer.Free;
+  end;
+end;
+
+function TLineIndexWorker.MakePatch(const Mode: string; Creating: Boolean): string;
+var
+  A, B: string;
+  Target: TSnapshotLines;
+  First, Stop: Integer;
+  Removing: Boolean;
+begin
+  Target := SelectedLines(First, Stop);
+  Removing := (First = 0) and (Stop = Length(FSnapshot.Base)) and (Length(Target) = 0)
+    and ((FUnstageLines and (FItem.IndexCode = 'A')) or
+    (not FUnstageLines and (FItem.WorkTreeCode = 'D')));
   A := QuotedPath('a/', FItem.Path);
   B := QuotedPath('b/', FItem.Path);
   Result := 'diff --git ' + A + ' ' + B + #10;
-  if Creating then
+  if (Creating and not FUnstageLines) or (Removing and FUnstageLines) then
   begin
     Result := Result + 'new file mode ' + Mode + #10;
     A := '/dev/null';
   end
-  else if Removing then
+  else if Creating or Removing then
   begin
     Result := Result + 'deleted file mode ' + Mode + #10;
     B := '/dev/null';
   end;
-  Result := Result + '--- ' + A + #10'+++ ' + B + Copy(Patch, Offset, MaxInt);
+  Result := Result + '--- ' + A + #10'+++ ' + B + #10 +
+    BuildHunk(FSnapshot.Base, Target, First, Stop, FUnstageLines);
 end;
 
 function TLineIndexWorker.WriteIndex(out Output: string): Boolean;
 var
-  Creating, Removing: Boolean;
-  Base, Target, Mode, Patch: string;
+  Creating: Boolean;
+  Patch: string;
+  Args: TStringArray;
 begin
   if (FFirst < 0) or (FLast < FFirst) or (FLast > High(FSnapshot.Rows)) then
     raise EConvertError.Create('Invalid line selection');
-  if FUnstageLines then Base := FSnapshot.After else Base := FSnapshot.Before;
-  Target := MergeLines;
-  if Base = Target then raise EConvertError.Create('No changed lines selected.');
   Creating := (FUnstageLines and (FItem.IndexCode = 'D')) or
     (not FUnstageLines and (FItem.WorkTreeCode = '?'));
-  Removing := (Target = '') and ((FUnstageLines and (FItem.IndexCode = 'A')) or
-    (not FUnstageLines and (FItem.WorkTreeCode = 'D')));
-  Mode := CheckIndex(Base, Creating);
-  Patch := MakePatch(Base, Target, Mode, Creating, Removing);
-  Result := RunGit(FRoot, ['apply', '--cached', '--whitespace=nowarn', '-'], Patch, Output);
+  Patch := MakePatch(CheckIndex(Creating), Creating);
+  Args := ['apply', '--cached', '--whitespace=nowarn'];
+  if FUnstageLines then Args := Concat(Args, ['--reverse']);
+  Result := RunGit(FRoot, Args, Patch, Output);
 end;
 
 end.

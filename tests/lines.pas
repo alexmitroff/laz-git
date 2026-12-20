@@ -25,7 +25,7 @@ begin
   finally
     Diff.Free;
   end;
-  if ParamStr(6) = 'stale' then Snapshot.Before := 'other'#10'index'#10'version'#10;
+  if ParamStr(6) = 'stale' then Snapshot.IndexID := StringOfChar('0', Length(Snapshot.IndexID));
   WriteLines := TLineIndexWorker.Create(Request, Snapshot, StrToInt(ParamStr(4)) - 1,
     StrToInt(ParamStr(5)) - 1);
   try

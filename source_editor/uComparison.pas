@@ -18,12 +18,15 @@ type
   TChangeBounds = array of Integer;
   TComparisonLine = record
     OldNumber, NewNumber: Integer;
+    IndexStart: Integer; // Index lines preceding this row, even at alignment gaps.
     OldBounds, NewBounds: TChangeBounds;
     Changed: Boolean;
   end;
   TComparisonLines = array of TComparisonLine;
+  TSnapshotLines = array of string;
   TComparisonSnapshot = record
-    Before, After: string;
+    IndexID, Eol: string;
+    Base, Other: TSnapshotLines;
     Rows: TComparisonLines;
   end;
 
@@ -34,6 +37,7 @@ type
     FSnapshot: TComparisonSnapshot;
     FCount, FOldPos, FNewPos: Integer;
     function Blob(const Spec: string): string;
+    function IndexBlob(const Path: string): string;
     procedure GetContents(out Before, After: string);
     procedure Append(OldCount, NewCount: Integer; Changed: Boolean);
     procedure AlignLines(const Patch: string);
@@ -78,6 +82,24 @@ begin
     raise EInOutError.Create('Cannot read ' + Spec + '. Refresh Changes and try again.');
 end;
 
+function TComparisonWorker.IndexBlob(const Path: string): string;
+var
+  Response: string;
+  HeaderEnd, Separator, Size: Integer;
+begin
+  // One lookup returns the ID and exact bytes together. NUL input permits multiline paths.
+  if not RunGit(FRequest.Root, ['cat-file', '--batch', '-z'], ':0:' + Path + #0, Response) then
+    raise EInOutError.Create('Cannot resolve index version of ' + Path);
+  HeaderEnd := Pos(#10, Response);
+  Separator := Pos(' blob ', Response);
+  if (Separator < 2) or (HeaderEnd <= Separator + 6) or
+    not TryStrToInt(Copy(Response, Separator + 6, HeaderEnd - Separator - 6), Size) or
+    (Size < 0) or (Size <> Length(Response) - HeaderEnd - 1) or not Response.EndsWith(#10) then
+    raise EInOutError.Create('Cannot read index version of ' + Path + '. Refresh Changes and try again.');
+  FSnapshot.IndexID := Copy(Response, 1, Separator - 1);
+  Result := Copy(Response, HeaderEnd + 1, Size);
+end;
+
 procedure TComparisonWorker.GetContents(out Before, After: string);
 var
   Item: TFileStatus;
@@ -93,12 +115,12 @@ begin
   if FRequest.Staged then
   begin
     if Code <> 'A' then Before := Blob('HEAD:' + Path);
-    if Code <> 'D' then After := Blob(':0:' + Item.Path);
+    if Code <> 'D' then After := IndexBlob(Item.Path);
   end
   else
   begin
     if Code = 'U' then raise EInOutError.Create('Unresolved conflict: no single index version');
-    if not (Code in ['?', 'A']) then Before := Blob(':0:' + Path);
+    if Code <> '?' then Before := IndexBlob(Path);
     if Code = 'D' then Exit;
     if FRequest.HasBuffer then After := FRequest.Buffer
     else After := TGitFilePlatform.ReadSnapshot(
@@ -118,6 +140,8 @@ begin
     if Terminated then Exit;
     Assert(FCount < Length(Rows));
     Rows[FCount].Changed := Changed;
+    if FRequest.Staged then Rows[FCount].IndexStart := FNewPos
+    else Rows[FCount].IndexStart := FOldPos;
     if I <= OldCount then
     begin
       Inc(FOldPos);
@@ -267,31 +291,52 @@ begin
   SetLength(FSnapshot.Rows, FCount);
 end;
 
+// Keep exact line endings for patches and normalized text for display.
+procedure LoadLines(var Text: string; Lines: TStringList; out Raw: TSnapshotLines);
+var
+  I, Start, Stop, Count: Integer;
+  Normalized: string;
+begin
+  if Pos(#0, Text) > 0 then raise EConvertError.Create('Binary file: no text preview');
+  if Length(Text) > MaxGitOutputBytes then raise EConvertError.Create('File too large for diff preview');
+  Normalized := AdjustLineBreaks(Text, tlbsLF);
+  Count := 0;
+  for I := 1 to Length(Normalized) do
+    if Normalized[I] = #10 then Inc(Count);
+  if Count >= MaxPreviewLines then raise EConvertError.Create('Too many lines for diff preview');
+  Lines.Text := Normalized;
+  Raw := nil;
+  SetLength(Raw, Lines.Count);
+  Start := 1;
+  for I := 0 to Lines.Count - 1 do
+  begin
+    Stop := Start + Length(Lines[I]);
+    if (Stop <= Length(Text)) and (Text[Stop] = #13) then Inc(Stop);
+    if (Stop <= Length(Text)) and (Text[Stop] = #10) then Inc(Stop);
+    Raw[I] := Copy(Text, Start, Stop - Start);
+    Start := Stop;
+  end;
+  Text := Normalized;
+end;
+
 procedure TComparisonWorker.Lookup;
 var
   Before, After, Patch: string;
-
-  procedure Load(var Text: string; Lines: TStringList);
-  var
-    I, Count: Integer;
-  begin
-    if Pos(#0, Text) > 0 then raise EConvertError.Create('Binary file: no text preview');
-    if Length(Text) > MaxGitOutputBytes then raise EConvertError.Create('File too large for diff preview');
-    Text := AdjustLineBreaks(Text, tlbsLF);
-    Count := 0;
-    for I := 1 to Length(Text) do
-      if Text[I] = #10 then Inc(Count);
-    if Count >= MaxPreviewLines then raise EConvertError.Create('Too many lines for diff preview');
-    Lines.Text := Text;
-  end;
-
 begin
   GetContents(Before, After);
   if Terminated then Exit;
-  FSnapshot.Before := Before;
-  FSnapshot.After := After;
-  Load(Before, FOld);
-  Load(After, FNew);
+  FSnapshot.Eol := #10;
+  if Pos(#13#10, Before) > 0 then FSnapshot.Eol := #13#10;
+  if FRequest.Staged then
+  begin
+    LoadLines(Before, FOld, FSnapshot.Other);
+    LoadLines(After, FNew, FSnapshot.Base);
+  end
+  else
+  begin
+    LoadLines(Before, FOld, FSnapshot.Base);
+    LoadLines(After, FNew, FSnapshot.Other);
+  end;
   if Before = After then Patch := ''
   else if (FOld.Count = 0) or (FNew.Count = 0) then
   begin
