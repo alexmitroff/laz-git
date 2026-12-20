@@ -16,7 +16,7 @@ type
   TGitWorker = class(TThread)
   private
     FExecutable: string;
-    function ExchangeData(Git: TProcess; const Input: string; out Output: string): Boolean;
+    function ExchangeData(Git: TProcess; const Input: string; out Output, Errors: string): Boolean;
   protected
     property Executable: string read FExecutable;
     procedure Execute; override;
@@ -33,7 +33,7 @@ type
 implementation
 
 uses
-  uPlatform;
+  Pipes, uPlatform;
 
 function TGitWorker.DiffText(const Dir, Before, After: string; const Options: TStringArray;
   out Patch: string): Boolean;
@@ -69,32 +69,48 @@ begin
   Lookup;
 end;
 
-function TGitWorker.ExchangeData(Git: TProcess; const Input: string;
-  out Output: string): Boolean;
+function Drain(Pipe: TInputPipeStream; var Data: string; OtherSize: SizeInt): Boolean;
 type
   TChunk = array[0..8191] of Byte;
 var
   Chunk: TChunk;
+  Count: SizeInt;
+begin
+  Result := Pipe.NumBytesAvailable > 0;
+  if not Result then Exit;
+  Chunk := Default(TChunk);
+  Count := Pipe.Read(Chunk, SizeOf(Chunk));
+  if Count <= 0 then raise EProcess.Create('Cannot read Git output');
+  if Count > MaxGitOutputBytes - Length(Data) - OtherSize then
+    raise EGitOutputLimit.CreateFmt('Git output exceeded %d MiB',
+      [MaxGitOutputBytes div (1024 * 1024)]);
+  SetLength(Data, Length(Data) + Count);
+  Move(Chunk, Data[Length(Data) - Count + 1], Count);
+end;
+
+function TGitWorker.ExchangeData(Git: TProcess; const Input: string;
+  out Output, Errors: string): Boolean;
+var
   Count, Sent: SizeInt;
   StartTime: QWord;
   Progress: Boolean;
 begin
   Result := False;
   Output := '';
+  Errors := '';
   // Feed stdin and drain output together, even for buffers larger than a pipe.
   TGitProcessPlatform.PrepareInput(Git.Input.Handle);
   Sent := 0;
-  Chunk := Default(TChunk);
   StartTime := GetTickCount64;
   repeat
     if Terminated then Exit;
     if GetTickCount64 - StartTime > 15000 then
       raise EProcess.Create('Git lookup timed out');
     Progress := False;
-    if Sent < Length(Input) then
+    if Assigned(Git.Input) and (Sent < Length(Input)) then
     begin
       Count := TGitProcessPlatform.WriteInput(Git.Input.Handle, Input[Sent + 1], Length(Input) - Sent);
-      if Count < 0 then Exit;
+      if Count < 0 then Git.CloseInput;
       if Count > 0 then
       begin
         Assert(Count <= Length(Input) - Sent, 'Pipe write exceeded remaining input');
@@ -103,34 +119,23 @@ begin
       end;
     end;
     if (Sent = Length(Input)) and Assigned(Git.Input) then Git.CloseInput;
-    if Git.Output.NumBytesAvailable > 0 then
-    begin
-      Count := Git.Output.Read(Chunk, SizeOf(Chunk));
-      if Count <= 0 then Exit;
-      // stdout and stderr share this pipe. Never parse a truncated Git response.
-      if Count > MaxGitOutputBytes - Length(Output) then
-      begin
-        Output := '';
-        raise EGitOutputLimit.CreateFmt('Git output exceeded %d MiB',
-          [MaxGitOutputBytes div (1024 * 1024)]);
-      end;
-      SetLength(Output, Length(Output) + Count);
-      Move(Chunk, Output[Length(Output) - Count + 1], Count);
-      Progress := True;
-    end;
+    if Drain(Git.Output, Output, Length(Errors)) then Progress := True;
+    if Drain(Git.Stderr, Errors, Length(Output)) then Progress := True;
     if not Progress then
     begin
-      if not Git.Running and (Git.Output.NumBytesAvailable = 0) then Break;
+      if not Git.Running and (Git.Output.NumBytesAvailable = 0)
+        and (Git.Stderr.NumBytesAvailable = 0) then Break;
       Sleep(5);
     end;
   until False;
-  Result := True;
+  Result := Sent = Length(Input);
 end;
 
 function TGitWorker.RunGit(const Dir: string; const Args: array of string;
   const Input: string; out Output: string; ExpectedExitCode: Integer): Boolean;
 var
   Git: TProcess;
+  Data, Errors: string;
 begin
   Result := False;
   Output := '';
@@ -139,12 +144,13 @@ begin
   try
     Git.Executable := FExecutable;
     Git.CurrentDirectory := Dir;
-    Git.Options := [poUsePipes, poStderrToOutput];
+    Git.Options := [poUsePipes];
     Git.Parameters.AddStrings(Args);
     TGitProcessPlatform.Start(Git);
     try
-      if ExchangeData(Git, Input, Output) then
+      if ExchangeData(Git, Input, Data, Errors) then
         Result := Git.ExitCode = ExpectedExitCode;
+      if Result then Output := Data else Output := Errors;
     finally
       TGitProcessPlatform.Stop(Git);
     end;

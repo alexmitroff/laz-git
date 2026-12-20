@@ -17,6 +17,9 @@ var
   Size: string;
 begin
   Size := IntToStr(MaxGitOutputBytes);
+  if not RunGit(GetCurrentDir, [Size, 'streams'], StringOfChar('a', 131072), Output)
+    or (Output <> StringOfChar('a', 131072)) then
+    raise Exception.Create('Git diagnostics contaminated stdout');
   if not RunGit(GetCurrentDir, [Size], '', Output) or
     (Length(Output) <> MaxGitOutputBytes) then
     raise Exception.Create('Output at the limit must be accepted');

@@ -10,6 +10,10 @@ cd "$tmp"
 cat > git <<'EOF'
 #!/bin/sh
 case "$2" in
+  streams)
+    head -c 131072 /dev/zero >&2
+    cat
+    exit 0 ;;
   add)
     if [ "$4" = writing ]; then
       touch writing
