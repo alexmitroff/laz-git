@@ -93,8 +93,7 @@ begin
     if Number = 0 then Continue;
     if Row.Changed then Piece := FSnapshot.Other[Number - 1]
     else Piece := FSnapshot.Base[Row.IndexStart];
-    if Row.Changed and not FUnstageLines
-      and Piece.EndsWith(#10) then
+    if Row.Changed and not FUnstageLines and Piece.EndsWith(#10) then
     begin
       if Piece.EndsWith(#13#10) then SetLength(Piece, Length(Piece) - 2)
       else SetLength(Piece, Length(Piece) - 1);
@@ -246,35 +245,25 @@ begin
   Result := IntToStr(Start + Ord(Count > 0)) + ',' + IntToStr(Count);
 end;
 
-function BuildHunk(const Base, Target: TSnapshotLines; First, Stop: Integer;
-  Reverse: Boolean): string;
+// Both actions transform the current index into the selected target.
+function BuildHunk(const Base, Target: TSnapshotLines; First, Stop: Integer): string;
 const
   Context = 3;
 var
   Start, Limit, Extra: Integer;
-  IndexRange, TargetRange, Header: string;
+  Header: string;
   Buffer: TMemoryStream;
 begin
   Start := Max(0, First - Context);
   Limit := Min(Length(Base), Stop + Context);
   Extra := First - Start + Limit - Stop;
-  IndexRange := HunkRange(Start, Stop - First + Extra);
-  TargetRange := HunkRange(Start, Length(Target) + Extra);
+  Header := '@@ -' + HunkRange(Start, Stop - First + Extra) +
+    ' +' + HunkRange(Start, Length(Target) + Extra) + ' @@'#10;
   Buffer := TMemoryStream.Create;
   try
     WriteRange(Buffer, ' ', Base, Start, First);
-    if Reverse then
-    begin
-      Header := '@@ -' + TargetRange + ' +' + IndexRange + ' @@'#10;
-      WriteRange(Buffer, '-', Target, 0, Length(Target));
-      WriteRange(Buffer, '+', Base, First, Stop);
-    end
-    else
-    begin
-      Header := '@@ -' + IndexRange + ' +' + TargetRange + ' @@'#10;
-      WriteRange(Buffer, '-', Base, First, Stop);
-      WriteRange(Buffer, '+', Target, 0, Length(Target));
-    end;
+    WriteRange(Buffer, '-', Base, First, Stop);
+    WriteRange(Buffer, '+', Target, 0, Length(Target));
     WriteRange(Buffer, ' ', Base, Stop, Limit);
     SetString(Result, PChar(Buffer.Memory), Buffer.Size);
     Result := Header + Result;
@@ -294,18 +283,18 @@ begin
   A := QuotedPath('a/', FItem.Path);
   B := QuotedPath('b/', FItem.Path);
   Result := 'diff --git ' + A + ' ' + B + #10;
-  if FRemoving and FUnstageLines then
+  if Creating then
   begin
     Result := Result + 'new file mode ' + Mode + #10;
     A := '/dev/null';
   end
-  else if Creating or FRemoving then
+  else if FRemoving then
   begin
     Result := Result + 'deleted file mode ' + Mode + #10;
     B := '/dev/null';
   end;
   Result := Result + '--- ' + A + #10'+++ ' + B + #10 +
-    BuildHunk(FSnapshot.Base, FTarget, FStart, FStop, FUnstageLines);
+    BuildHunk(FSnapshot.Base, FTarget, FStart, FStop);
 end;
 
 procedure TLineIndexWorker.VerifyWrite(const Mode: string);
@@ -345,7 +334,6 @@ function TLineIndexWorker.WriteIndex(out Output: string): Boolean;
 var
   Creating: Boolean;
   Patch, Mode: string;
-  Args: TStringArray;
 begin
   Output := LineStagingError(FItem, FUnstageLines);
   if Output <> '' then Exit(False);
@@ -358,9 +346,7 @@ begin
   Patch := MakePatch(Mode, Creating);
   CheckSource;
   CheckIndex(Creating);
-  Args := ['apply', '--cached', '--whitespace=nowarn'];
-  if FUnstageLines then Args := Concat(Args, ['--reverse']);
-  Result := RunGit(FRoot, Args, Patch, Output);
+  Result := RunGit(FRoot, ['apply', '--cached', '--whitespace=nowarn'], Patch, Output);
   if Result then
     try
       VerifyWrite(Mode);
