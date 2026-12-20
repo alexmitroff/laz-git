@@ -9,6 +9,11 @@ uses
   SynEditMiscClasses, Menus, uComparison, uStatus, uFileList;
 
 type
+  TDiffPosition = record
+    Caret, First, Last: TPoint;
+    Top, Left: Integer;
+  end;
+
   TLazGitDiffPreview = class(TFrame)
     Toolbar, OldPanel, NewPanel: TPanel;
     Title, OldTitle, NewTitle: TLabel;
@@ -32,6 +37,9 @@ type
     FSource: TLazGitFileList;
     FWriting: TIndexWorker;
     FSelection: TSynEdit;
+    FRestoreSelection: TSynEdit;
+    FOldPosition, FNewPosition: TDiffPosition;
+    FRestore: Boolean;
     FPending, FScrolling: Boolean;
     FSplit: Double;
     FChange: Integer;
@@ -261,9 +269,41 @@ begin
   NextButton.Enabled := False;
 end;
 
+function PositionOf(Edit: TSynEdit): TDiffPosition;
+begin
+  Result.Caret := Edit.CaretXY;
+  Result.First := Edit.BlockBegin;
+  Result.Last := Edit.BlockEnd;
+  Result.Top := Edit.TopLine;
+  Result.Left := Edit.LeftChar;
+end;
+
+procedure RestorePosition(Edit: TSynEdit; const Saved: TDiffPosition);
+var
+  Caret: TPoint;
+begin
+  Caret := Saved.Caret;
+  Caret.Y := Min(Caret.Y, Max(1, Edit.Lines.Count));
+  Edit.CaretXY := Caret;
+  if Saved.First.Y <= Edit.Lines.Count then
+  begin
+    Edit.BlockBegin := Saved.First;
+    Edit.BlockEnd := Saved.Last;
+  end;
+  Edit.TopLine := Saved.Top;
+  Edit.LeftChar := Saved.Left;
+end;
+
 procedure TLazGitDiffPreview.Preview(const Request: TComparisonRequest; Activate: Boolean);
 begin
   if Activate then Application.RemoveAsyncCalls(Self);
+  FRestore := not Activate;
+  if FRestore then
+  begin
+    FOldPosition := PositionOf(OldEdit);
+    FNewPosition := PositionOf(NewEdit);
+    FRestoreSelection := FSelection;
+  end;
   FRequest := Request;
   ClearPreview;
   if Request.Staged then LinesButton.Caption := 'Unstage Selected Lines'
@@ -376,6 +416,17 @@ begin
   UpdateOverviews;
   Title.Caption := FRequest.Item.Path;
   Navigate(NextButton);
+  if FRestore then
+  begin
+    FScrolling := True;
+    try
+      RestorePosition(OldEdit, FOldPosition);
+      RestorePosition(NewEdit, FNewPosition);
+    finally
+      FScrolling := False;
+    end;
+    UpdateLineAction(FRestoreSelection);
+  end;
   NextButton.Enabled := FChange >= 0;
   PreviousButton.Enabled := NextButton.Enabled;
   if FChange < 0 then Title.Caption := Title.Caption + ' — No text changes';
@@ -569,6 +620,7 @@ begin
   if not Assigned(FSource) or Assigned(FWriting)
     or not Assigned(FSelection) or not FSelection.SelAvail then Exit;
   if LineStagingError(FRequest.Item, FRequest.Staged) <> '' then Exit;
+  if FSelection.SelectionMode <> smNormal then Exit;
   First := FSelection.BlockBegin.Y - 1;
   Last := FSelection.BlockEnd.Y - 1;
   // A selection ending at the start of the next line excludes that line.
