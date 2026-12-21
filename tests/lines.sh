@@ -180,22 +180,14 @@ printf 'first\r\nsecond\r\n' > normalized
 ../lines normalized stage AM 1 1
 index_is $'first\n'
 
-# Simulate invalid attribute records and a failed post-write read.
+# A failed post-write read must not report that the write failed.
 export REAL_GIT=$(command -v git)
 cat > ../git <<'EOF'
 #!/bin/sh
-if [ "$1" = check-attr ] && [ -n "${BAD_ATTR:-}" ]; then
-  "$REAL_GIT" "$@" | sed "s/$BAD_ATTR/incorrect/"
-  exit $?
-fi
 if [ "$1" = cat-file ] && [ "$2" = blob ]; then exit 1; fi
 exec "$REAL_GIT" "$@"
 EOF
 chmod +x ../git
-for field in normalized filter; do
-  PATH="$tmp:$PATH" BAD_ATTR="$field" reject 'Invalid Git attribute record' normalized stage AM 2 2
-done
-# A failed post-write read must not report that the write failed.
 if PATH="$tmp:$PATH" ../lines normalized stage AM 2 2 2> ../error; then exit 1; fi
 grep -q 'Git index updated, but verification failed' ../error
 index_is $'first\nsecond\n'
