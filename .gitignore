@@ -2,3 +2,5 @@
 /lib/
 /backup/
 /lazgit.pas
+
+!docs/*.md
