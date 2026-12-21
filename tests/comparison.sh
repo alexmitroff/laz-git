@@ -42,6 +42,17 @@ check '*|1:new' staged new 'A '
 printf 'x\0y' > binary
 if ./comparison changed binary ' ?' 2>error; then exit 1; fi
 grep -q 'Binary file' error
+printf 'first\rsecond\r' > bare
+check $'*|1:first\n*|2:second' changed bare ' ?'
+
+# CRLF counts as one break. The last unterminated line still fits.
+awk 'BEGIN { for (i=1; i<50000; i++) printf "a\r\n"; printf "last" }' > boundary
+./comparison changed boundary ' ?' > rows
+grep -Fxq '*|50000:last' rows
+printf '\r\n' >> boundary
+if ./comparison changed boundary ' ?' > /dev/null 2>error; then exit 1; fi
+grep -q 'Too many lines' error
+check '*|1:unsaved' changed boundary ' ?' '' unsaved
 
 printf 'a1 + b2\n=\n\tπ := 1;\n=\nxéy\n=\nx😀y\n=\nab\ncd\n' > spans
 git add spans

@@ -40,6 +40,7 @@ type
     FCount, FOldPos, FNewPos: Integer;
     function Blob(const Spec: string; out Mode, ID: string): string;
     procedure GetContents(out Before, After: string);
+    procedure LoadLines(var Text: string; Lines: TStringList; out Raw: TSnapshotLines);
     procedure Append(OldCount, NewCount: Integer; Changed: Boolean);
     procedure AlignLines(const Patch: string);
   protected
@@ -304,47 +305,49 @@ begin
   SetLength(FSnapshot.Rows, FCount);
 end;
 
-// Keep exact line endings for patches and normalized text for display.
-procedure LoadLines(var Text: string; Lines: TStringList; out Raw: TSnapshotLines);
+// Inspect each input separately: LF in the index and CRLF on disk is valid.
+function InspectText(const Text: string; var Ambiguous: Boolean; Preview: Boolean = True): string;
 var
-  I, Start, Stop, Count: Integer;
+  I, LF, CRLF, BareCR: Integer;
+begin
+  if Length(Text) > MaxGitOutputBytes then raise EConvertError.Create('File too large for diff preview');
+  LF := 0;
+  CRLF := 0;
+  BareCR := 0;
+  for I := 1 to Length(Text) do
+    case Text[I] of
+      #0: if Preview then raise EConvertError.Create('Binary file: no text preview');
+      #10: if (I > 1) and (Text[I - 1] = #13) then Inc(CRLF) else Inc(LF);
+      #13: if (I = Length(Text)) or (Text[I + 1] <> #10) then Inc(BareCR);
+    end;
+  if Preview and (LF + CRLF + BareCR >= MaxPreviewLines) then
+    raise EConvertError.Create('Too many lines for diff preview');
+  if (BareCR > 0) or ((LF > 0) and (CRLF > 0)) then Ambiguous := True;
+  if CRLF > 0 then Result := #13#10 else Result := #10;
+end;
+
+// Keep exact line endings for patches and normalized text for display.
+procedure TComparisonWorker.LoadLines(var Text: string; Lines: TStringList; out Raw: TSnapshotLines);
+var
+  I, First, Stop: Integer;
   Normalized: string;
 begin
-  if Pos(#0, Text) > 0 then raise EConvertError.Create('Binary file: no text preview');
-  if Length(Text) > MaxGitOutputBytes then raise EConvertError.Create('File too large for diff preview');
   Normalized := AdjustLineBreaks(Text, tlbsLF);
-  Count := 0;
-  for I := 1 to Length(Normalized) do
-    if Normalized[I] = #10 then Inc(Count);
-  if Count >= MaxPreviewLines then raise EConvertError.Create('Too many lines for diff preview');
+  // FPC can leave bare CRs intact when normalization does not change the length.
+  if FSnapshot.AmbiguousEol then Normalized := StringReplace(Normalized, #13, #10, [rfReplaceAll]);
   Lines.Text := Normalized;
   Raw := nil;
   SetLength(Raw, Lines.Count);
-  Start := 1;
+  First := 1;
   for I := 0 to Lines.Count - 1 do
   begin
-    Stop := Start + Length(Lines[I]);
+    Stop := First + Length(Lines[I]);
     if (Stop <= Length(Text)) and (Text[Stop] = #13) then Inc(Stop);
     if (Stop <= Length(Text)) and (Text[Stop] = #10) then Inc(Stop);
-    Raw[I] := Copy(Text, Start, Stop - Start);
-    Start := Stop;
+    Raw[I] := Copy(Text, First, Stop - First);
+    First := Stop;
   end;
   Text := Normalized;
-end;
-
-function AmbiguousEol(const Text: string): Boolean;
-var
-  I: Integer;
-  LF, CRLF: Boolean;
-begin
-  LF := False;
-  CRLF := False;
-  for I := 1 to Length(Text) do
-    case Text[I] of
-      #13: if (I = Length(Text)) or (Text[I + 1] <> #10) then Exit(True);
-      #10: if (I > 1) and (Text[I - 1] = #13) then CRLF := True else LF := True;
-    end;
-  Result := LF and CRLF;
 end;
 
 procedure TComparisonWorker.Lookup;
@@ -353,10 +356,10 @@ var
 begin
   GetContents(Before, After);
   if Terminated then Exit;
-  FSnapshot.AmbiguousEol := AmbiguousEol(Before) or AmbiguousEol(After)
-    or (FRequest.HasBuffer and AmbiguousEol(FSnapshot.Disk));
-  FSnapshot.Eol := #10;
-  if Pos(#13#10, Before) > 0 then FSnapshot.Eol := #13#10;
+  FSnapshot.Eol := InspectText(Before, FSnapshot.AmbiguousEol);
+  InspectText(After, FSnapshot.AmbiguousEol);
+  // With unsaved edits, only the buffer is displayed. Still check disk line endings.
+  if FRequest.HasBuffer then InspectText(FSnapshot.Disk, FSnapshot.AmbiguousEol, False);
   if FRequest.Staged then
   begin
     LoadLines(Before, FOld, FSnapshot.Other);

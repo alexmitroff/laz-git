@@ -152,6 +152,9 @@ index_is $'\xef\xbb\xbfnew\nnext\n'
 index_is $'\xef\xbb\xbfunsaved\nnext\n'
 printf 'first\r\nsecond\n' > bom
 reject 'Mixed or unsupported' bom stage AM 1 1
+reject 'Mixed or unsupported' bom stage AM 1 1 buffer $'edited\nsecond\n'
+printf 'first\rsecond\r' > bom
+reject 'Mixed or unsupported' bom stage AM 1 1
 
 # Compare the first staged line of an empty tracked file with Git's clean conversion.
 file=conversion
