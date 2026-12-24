@@ -36,6 +36,13 @@ check work feature/π alpha feature/π main master work
 git switch -q --detach
 check '' feature/π alpha feature/π main master work
 
+# Git accepts previous-checkout shorthand, but a new branch needs a literal name.
+[[ $(git check-ref-format --branch '@{-1}') == work ]]
+[[ $("$tmp/branches" 'feature/ν&2') == valid ]]
+for name in '@{-1}' HEAD '-option' 'two words' 'x..y' 'foo.lock' 'x/'; do
+  [[ $("$tmp/branches" "$name") == invalid ]]
+done
+
 # A failed Git command must not look like an empty repository.
 cd "$tmp"
 if ./branches > actual 2> error; then exit 1; fi

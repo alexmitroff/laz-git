@@ -21,6 +21,18 @@ type
     property DefaultBranch: string read FDefaultBranch;
   end;
 
+  TBranchNameWorker = class(TGitWorker)
+  private
+    FRoot, FName: string;
+    FValid: Boolean;
+  protected
+    procedure Lookup; override;
+  public
+    constructor Create(const Root, BranchName: string);
+    property BranchName: string read FName;
+    property Valid: Boolean read FValid;
+  end;
+
 implementation
 
 uses
@@ -74,6 +86,22 @@ begin
   else if IndexStr('main', FBranches) >= 0 then FDefaultBranch := 'main'
   else if IndexStr('master', FBranches) >= 0 then FDefaultBranch := 'master'
   else FDefaultBranch := FBranches[0];
+end;
+
+constructor TBranchNameWorker.Create(const Root, BranchName: string);
+begin
+  inherited Create(True);
+  FRoot := Root;
+  FName := BranchName;
+end;
+
+procedure TBranchNameWorker.Lookup;
+var
+  Output: string;
+begin
+  // --branch can expand previous-checkout shorthand. Only accept literal names.
+  FValid := RunGit(FRoot, ['check-ref-format', '--branch', FName], '', Output)
+    and (Output = FName + #10);
 end;
 
 end.

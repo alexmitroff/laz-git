@@ -85,6 +85,14 @@
         <UnitName Value="uProjects"/>
       </Item>
       <Item>
+        <Filename Value="form/uNewBranch.pas"/>
+        <UnitName Value="uNewBranch"/>
+      </Item>
+      <Item>
+        <Filename Value="form/uNewBranch.lfm"/>
+        <Type Value="LFM"/>
+      </Item>
+      <Item>
         <Filename Value="form/frame/uProject.pas"/>
         <UnitName Value="uProject"/>
       </Item>

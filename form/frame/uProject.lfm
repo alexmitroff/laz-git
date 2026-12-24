@@ -173,10 +173,12 @@ object LazGitProjectFrame: TLazGitProjectFrame
     object BranchDropdownNewBranch: TMenuItem
       Caption = 'New branch'
       Enabled = False
+      OnClick = NewBranchClick
     end
     object BranchDropdownNewBranchFromHere: TMenuItem
       Caption = 'New branch from here'
       Enabled = False
+      OnClick = NewBranchClick
     end
   end
   object BranchDropdownTimer: TTimer

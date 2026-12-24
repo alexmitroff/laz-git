@@ -5,7 +5,7 @@ unit uProject;
 interface
 
 uses
-  Classes, Forms, ExtCtrls, StdCtrls, Buttons, Menus, uMessage, uProjects, uStatus,
+  Classes, SysUtils, Forms, ExtCtrls, StdCtrls, Buttons, Menus, uMessage, uProjects, uStatus,
   uFileList, uFileRowStaged, uFileRowUnstaged, uBranches;
 
 type
@@ -35,6 +35,7 @@ type
     ChangedHeading: TLazGitFileRowUnstaged;
     procedure BranchLabelClick(Sender: TObject);
     procedure CheckBranches(Sender: TObject);
+    procedure NewBranchClick(Sender: TObject);
     procedure BranchMenuButtonClick(Sender: TObject);
     procedure CommitButtonClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
@@ -42,6 +43,8 @@ type
   private
     FProject: TLazGitProject;
     FBranchesWorker: TBranchesWorker;
+    FBranches: TStringArray;
+    FCurrentBranch, FDefaultBranch: string;
     FCompletionTimer: TTimer;
     FRefreshPending: Boolean;
     FStatusWorker: TStatusWorker;
@@ -62,8 +65,8 @@ type
 implementation
 
 uses
-  Controls, Dialogs, SysUtils, LazUTF8, LazIDEIntf, uIcons, uSettings, uTheme, uWorkerResult,
-  uDiffPreview;
+  Controls, Dialogs, LazUTF8, LazIDEIntf, uIcons, uSettings, uTheme, uWorkerResult,
+  uDiffPreview, uNewBranch;
 
 {$R *.lfm}
 
@@ -265,12 +268,17 @@ begin
     end;
     Items := BranchDropdown.Items;
     for I := BranchDropdownSeparator.MenuIndex - 1 downto 0 do Items[I].Free;
-    BranchDropdownSeparator.Visible := Length(FBranchesWorker.Branches) > 0;
-    for Branch in FBranchesWorker.Branches do
+    FBranches := FBranchesWorker.Branches;
+    FCurrentBranch := FBranchesWorker.CurrentBranch;
+    FDefaultBranch := FBranchesWorker.DefaultBranch;
+    BranchDropdownSeparator.Visible := Length(FBranches) > 0;
+    BranchDropdownNewBranch.Enabled := FDefaultBranch <> '';
+    BranchDropdownNewBranchFromHere.Enabled := FCurrentBranch <> '';
+    for Branch in FBranches do
     begin
       Item := TMenuItem.Create(BranchDropdown);
       Item.Caption := StringReplace(Branch, '&', '&&', [rfReplaceAll]);
-      Item.Checked := Branch = FBranchesWorker.CurrentBranch;
+      Item.Checked := Branch = FCurrentBranch;
       Item.Enabled := False;
       if Item.Checked then Items.Insert(0, Item)
       else Items.Insert(BranchDropdownSeparator.MenuIndex, Item);
@@ -280,6 +288,24 @@ begin
   end;
   Anchor := BranchLabel.ClientToScreen(Point(0, BranchLabel.Height));
   BranchDropdown.PopUp(Anchor.X, Anchor.Y);
+end;
+
+procedure TLazGitProjectFrame.NewBranchClick(Sender: TObject);
+var
+  Dialog: TLazGitNewBranch;
+  Source: string;
+begin
+  if not Assigned(FProject) then Exit;
+  if Sender = BranchDropdownNewBranchFromHere then Source := FCurrentBranch
+  else Source := FDefaultBranch;
+  if Source = '' then Exit;
+  Dialog := TLazGitNewBranch.Create(Self);
+  try
+    Dialog.Configure(FProject.Root, Source, FBranches);
+    Dialog.ShowModal;
+  finally
+    Dialog.Free;
+  end;
 end;
 
 procedure TLazGitProjectFrame.BranchMenuButtonClick(Sender: TObject);

@@ -1,0 +1,65 @@
+object LazGitNewBranch: TLazGitNewBranch
+  Width = 400
+  Height = 214
+  BorderStyle = bsDialog
+  Caption = 'New branch'
+  Position = poMainFormCenter
+  object SourceLabel: TLabel
+    Left = 16
+    Top = 16
+    Caption = 'Create from:'
+    FocusControl = SourceBox
+  end
+  object SourceBox: TComboBox
+    Left = 16
+    Top = 38
+    Width = 368
+    Style = csDropDownList
+    TabOrder = 0
+  end
+  object NameLabel: TLabel
+    Left = 16
+    Top = 78
+    Caption = 'Branch name:'
+    FocusControl = NameEdit
+  end
+  object NameEdit: TEdit
+    Left = 16
+    Top = 100
+    Width = 368
+    TabOrder = 1
+    OnChange = NameChanged
+  end
+  object ValidationLabel: TLabel
+    Left = 16
+    Top = 134
+    Caption = 'Branch name available.'
+    ShowAccelChar = False
+  end
+  object CancelButton: TButton
+    Left = 200
+    Top = 168
+    Width = 88
+    Height = 30
+    Cancel = True
+    Caption = 'Cancel'
+    ModalResult = 2
+    TabOrder = 3
+  end
+  object CreateButton: TButton
+    Left = 296
+    Top = 168
+    Width = 88
+    Height = 30
+    Caption = 'Create'
+    Default = True
+    Enabled = False
+    ModalResult = 1
+    TabOrder = 2
+  end
+  object ValidationTimer: TTimer
+    Enabled = False
+    Interval = 150
+    OnTimer = CheckName
+  end
+end

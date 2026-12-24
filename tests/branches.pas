@@ -7,8 +7,22 @@ uses
 
 var
   Worker: TBranchesWorker;
+  Validation: TBranchNameWorker;
   Branch: string;
 begin
+  if ParamCount = 1 then
+  begin
+    Validation := TBranchNameWorker.Create(GetCurrentDir, ParamStr(1));
+    try
+      Validation.Start;
+      Validation.WaitFor;
+      if Assigned(Validation.FatalException) then raise Exception.Create(Validation.FailureMessage);
+      if Validation.Valid then WriteLn('valid') else WriteLn('invalid');
+    finally
+      Validation.Free;
+    end;
+    Exit;
+  end;
   Worker := TBranchesWorker.Create(GetCurrentDir);
   try
     Worker.Start;
