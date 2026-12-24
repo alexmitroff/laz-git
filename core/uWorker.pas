@@ -125,7 +125,7 @@ begin
     begin
       if not Git.Running and (Git.Output.NumBytesAvailable = 0)
         and (Git.Stderr.NumBytesAvailable = 0) then Break;
-      Sleep(5);
+      Sleep(1);
     end;
   until False;
   Result := Sent = Length(Input);
