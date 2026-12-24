@@ -45,6 +45,9 @@ type
     FBranchesWorker: TBranchesWorker;
     FBranches: TStringArray;
     FCurrentBranch, FDefaultBranch: string;
+    FBranchCheck: TBranchCheckWorker;
+    FSwitchWorker: TBranchSwitchWorker;
+    FTargetBranch, FSourceBranch: string;
     FCompletionTimer: TTimer;
     FRefreshPending: Boolean;
     FStatusWorker: TStatusWorker;
@@ -53,6 +56,9 @@ type
     function StartIndex(Worker: TIndexWorker): Boolean;
     procedure ApplyTheme(Sender: TObject; Restore: Boolean);
     procedure CheckStatus(Sender: TObject);
+    procedure SwitchBranchClick(Sender: TObject);
+    procedure StartSwitch(const Target, Source: string);
+    procedure CheckSwitch;
     procedure UpdateBranch(Sender: TObject);
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -109,6 +115,11 @@ begin
   if Assigned(BranchDropdownTimer) then BranchDropdownTimer.Enabled := False;
   if Assigned(FBranchesWorker) then FBranchesWorker.Terminate;
   FBranchesWorker.Free;
+  if Assigned(FBranchCheck) then FBranchCheck.Terminate;
+  FBranchCheck.Free;
+  // Let Git finish updating HEAD, the index and the working tree before shutdown.
+  if Assigned(FSwitchWorker) then FSwitchWorker.WaitFor;
+  FSwitchWorker.Free;
   if Assigned(GitSettings) then GitSettings.RemoveHandlerAfterWrite(@ApplyTheme);
   if Assigned(FProject) then FProject.Branch.OnCaptionChanged := nil;
   if Assigned(FStatusWorker) then FStatusWorker.Terminate;
@@ -176,9 +187,11 @@ end;
 
 function TLazGitProjectFrame.StartIndex(Worker: TIndexWorker): Boolean;
 begin
-  Result := Assigned(FProject) and not Assigned(FIndexWorker);
+  Result := Assigned(FProject) and not Assigned(FIndexWorker)
+    and not Assigned(FBranchCheck) and not Assigned(FSwitchWorker);
   if not Result then Exit;
   FIndexWorker := Worker;
+  BranchHeading.Enabled := False;
   StagedFiles.Enabled := False;
   ChangedFiles.Enabled := False;
   FIndexWorker.Start;
@@ -189,7 +202,8 @@ procedure TLazGitProjectFrame.RefreshFiles;
 begin
   if not Assigned(FProject) then Exit;
   // Coalesce clicks during a lookup or index write into one follow-up read.
-  FRefreshPending := Assigned(FStatusWorker) or Assigned(FIndexWorker);
+  FRefreshPending := Assigned(FStatusWorker) or Assigned(FIndexWorker)
+    or Assigned(FBranchCheck) or Assigned(FSwitchWorker);
   if FRefreshPending then Exit;
   FStatusWorker := TStatusWorker.Create(FProject.Root);
   FStatusWorker.Start;
@@ -210,6 +224,7 @@ begin
     if not FIndexWorker.Finished then Exit;
     FStatusWorker := FIndexWorker;
     FIndexWorker := nil;
+    BranchHeading.Enabled := True;
     StagedFiles.Enabled := True;
     ChangedFiles.Enabled := True;
   end;
@@ -243,7 +258,7 @@ end;
 
 procedure TLazGitProjectFrame.BranchLabelClick(Sender: TObject);
 begin
-  if not Assigned(FProject) or Assigned(FBranchesWorker) then Exit;
+  if not Assigned(FProject) or Assigned(FBranchesWorker) or not BranchHeading.Enabled then Exit;
   FBranchesWorker := TBranchesWorker.Create(FProject.Root);
   FBranchesWorker.Start;
   BranchDropdownTimer.Enabled := True;
@@ -252,14 +267,18 @@ end;
 procedure TLazGitProjectFrame.CheckBranches(Sender: TObject);
 var
   Anchor: TPoint;
-  Branch: string;
   Item, Items: TMenuItem;
   I: Integer;
 begin
+  if Assigned(FBranchCheck) or Assigned(FSwitchWorker) then
+  begin
+    CheckSwitch;
+    Exit;
+  end;
   if not FBranchesWorker.Finished then Exit;
   BranchDropdownTimer.Enabled := False;
   try
-    if not Assigned(FProject) or not BranchLabel.IsVisible then Exit;
+    if not Assigned(FProject) or not BranchHeading.Enabled or not BranchLabel.IsVisible then Exit;
     if not AcceptWorkerResult(FBranchesWorker) then
     begin
       if not FBranchesWorker.Terminated then
@@ -274,12 +293,13 @@ begin
     BranchDropdownSeparator.Visible := Length(FBranches) > 0;
     BranchDropdownNewBranch.Enabled := FDefaultBranch <> '';
     BranchDropdownNewBranchFromHere.Enabled := FCurrentBranch <> '';
-    for Branch in FBranches do
+    for I := 0 to High(FBranches) do
     begin
       Item := TMenuItem.Create(BranchDropdown);
-      Item.Caption := StringReplace(Branch, '&', '&&', [rfReplaceAll]);
-      Item.Checked := Branch = FCurrentBranch;
-      Item.Enabled := False;
+      Item.Tag := I;
+      Item.Caption := StringReplace(FBranches[I], '&', '&&', [rfReplaceAll]);
+      Item.Checked := FBranches[I] = FCurrentBranch;
+      Item.OnClick := @SwitchBranchClick;
       if Item.Checked then Items.Insert(0, Item)
       else Items.Insert(BranchDropdownSeparator.MenuIndex, Item);
     end;
@@ -302,10 +322,72 @@ begin
   Dialog := TLazGitNewBranch.Create(Self);
   try
     Dialog.Configure(FProject.Root, Source, FBranches);
-    Dialog.ShowModal;
+    if (Dialog.ShowModal = mrOK) and Dialog.CreateButton.Enabled then
+      StartSwitch(Dialog.NameEdit.Text, FBranches[Dialog.SourceBox.ItemIndex]);
   finally
     Dialog.Free;
   end;
+end;
+
+procedure TLazGitProjectFrame.SwitchBranchClick(Sender: TObject);
+var
+  Target: string;
+begin
+  Target := FBranches[TMenuItem(Sender).Tag];
+  if Target <> FCurrentBranch then StartSwitch(Target, '');
+end;
+
+procedure TLazGitProjectFrame.StartSwitch(const Target, Source: string);
+begin
+  if not Assigned(FProject) or not BranchHeading.Enabled or Assigned(FBranchesWorker) then Exit;
+  FTargetBranch := Target;
+  FSourceBranch := Source;
+  FBranchCheck := TBranchCheckWorker.Create(FProject.Root);
+  BranchHeading.Enabled := False;
+  StagedFiles.Enabled := False;
+  ChangedFiles.Enabled := False;
+  FBranchCheck.Start;
+  BranchDropdownTimer.Enabled := True;
+end;
+
+procedure TLazGitProjectFrame.CheckSwitch;
+var
+  Error: string;
+begin
+  Error := '';
+  if Assigned(FBranchCheck) then
+  begin
+    if not FBranchCheck.Finished then Exit;
+    // Modal warnings run a nested event loop. Keep index actions locked throughout.
+    BranchDropdownTimer.Enabled := False;
+    try
+      if Assigned(FProject) and FProject.ConfirmBranchSwitch(FBranchCheck, FTargetBranch) then
+      begin
+        if Assigned(FStatusWorker) then FStatusWorker.Terminate;
+        FSwitchWorker := TBranchSwitchWorker.Create(FProject.Root, FTargetBranch, FSourceBranch);
+        FSwitchWorker.Start;
+        BranchDropdownTimer.Enabled := True;
+        Exit;
+      end;
+    finally
+      FreeAndNil(FBranchCheck);
+    end;
+  end
+  else
+  begin
+    if not FSwitchWorker.Finished then Exit;
+    BranchDropdownTimer.Enabled := False;
+    if not AcceptWorkerResult(FSwitchWorker) then Error := FSwitchWorker.FailureMessage;
+    FreeAndNil(FSwitchWorker);
+    // A post-checkout hook can fail after Git has already changed branches.
+    if Assigned(FProject) then FProject.Branch.UpdateDirectory(FProject.Root, True);
+    FRefreshPending := True;
+  end;
+  BranchHeading.Enabled := True;
+  StagedFiles.Enabled := True;
+  ChangedFiles.Enabled := True;
+  if FRefreshPending then RefreshFiles;
+  if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
 end;
 
 procedure TLazGitProjectFrame.BranchMenuButtonClick(Sender: TObject);

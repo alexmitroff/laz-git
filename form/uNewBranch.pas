@@ -97,7 +97,11 @@ begin
       ValidationTimer.Enabled := False;
       if not AcceptWorkerResult(FWorker) then ValidationLabel.Caption := 'Cannot check branch name.'
       else if not FWorker.Valid then ValidationLabel.Caption := 'Invalid branch name.'
-      else ValidationLabel.Caption := 'Branch name available.';
+      else
+      begin
+        ValidationLabel.Caption := 'Branch name available.';
+        CreateButton.Enabled := SourceBox.ItemIndex >= 0;
+      end;
     end;
     FreeAndNil(FWorker);
     if not ValidationTimer.Enabled then Exit;

@@ -5,9 +5,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/branches.pas
 fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/branchcheck.pas
+fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/branchswitch.pas
 mkdir "$tmp/repo"
 cd "$tmp/repo"
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 LC_ALL=C
 check() {
   local current=$1 default=$2
   shift 2
@@ -51,6 +52,32 @@ printf 'base\n' > tracked
 touch removed
 git add tracked removed
 git commit -qm files
+git branch with-files
+# A tag with the same short name must not change the chosen starting commit.
+git tag with-files HEAD^
+"$tmp/branchswitch" work
+"$tmp/branchswitch" 'feature/ν&2' with-files
+[[ $(git branch --show-current) == 'feature/ν&2' ]]
+[[ $(git rev-parse HEAD) == "$(git rev-parse refs/heads/with-files)" ]]
+"$tmp/branchswitch" work
+[[ $(git branch --show-current) == work ]]
+if "$tmp/branchswitch" with-files work 2> ../error; then exit 1; fi
+grep -q 'already exists' ../error
+git remote add origin .
+if "$tmp/branchswitch" remote-only 2> ../error; then exit 1; fi
+[[ $(git branch --show-current) == work ]]
+if git show-ref --verify -q refs/heads/remote-only; then exit 1; fi
+
+# A rejected checkout must leave both the working file and branch list intact.
+printf 'local\n' > tracked
+if "$tmp/branchswitch" rejected with-files 2> ../error; then exit 1; fi
+grep -q 'overwritten' ../error
+[[ $(git branch --show-current) == work && $(cat tracked) == local ]]
+if git show-ref --verify -q refs/heads/rejected; then exit 1; fi
+rm tracked
+"$tmp/branchswitch" with-files
+[[ $(git branch --show-current) == with-files ]]
+git tag -d with-files > /dev/null
 [[ $("$tmp/branchcheck") == 'tracked: 0' ]]
 touch untracked
 [[ $("$tmp/branchcheck") == 'tracked: 0' ]]
@@ -58,6 +85,9 @@ printf 'ours\n' > tracked
 [[ $("$tmp/branchcheck") == 'tracked: 1' ]]
 git add tracked
 [[ $("$tmp/branchcheck") == 'tracked: 1' ]]
+git branch carry
+"$tmp/branchswitch" carry
+[[ $(git show :tracked) == ours ]]
 printf 'more\n' >> tracked
 [[ $("$tmp/branchcheck") == 'tracked: 1' ]]
 rm removed

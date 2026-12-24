@@ -43,6 +43,15 @@ type
     property Conflict: string read FConflict;
   end;
 
+  TBranchSwitchWorker = class(TGitWorker)
+  private
+    FRoot, FTarget, FSource: string;
+  protected
+    procedure Lookup; override;
+  public
+    constructor Create(const Root, Target, Source: string);
+  end;
+
 implementation
 
 uses
@@ -127,6 +136,30 @@ begin
       FConflict := Item.Path;
       Exit;
     end;
+end;
+
+constructor TBranchSwitchWorker.Create(const Root, Target, Source: string);
+begin
+  inherited Create(True);
+  FRoot := Root;
+  FTarget := Target;
+  FSource := Source;
+end;
+
+procedure TBranchSwitchWorker.Lookup;
+var
+  Args: TStringArray;
+  Output: string;
+begin
+  // A local branch may have disappeared since the menu opened. Never guess a remote.
+  Args := ['switch', '--no-guess', '--no-overwrite-ignore', '--no-recurse-submodules'];
+  if FSource = '' then Args := Concat(Args, ['--', FTarget])
+  else Args := Concat(Args, ['-c', FTarget, '--', 'refs/heads/' + FSource]);
+  if not RunGit(FRoot, Args, '', Output) then
+  begin
+    if Trim(Output) = '' then Output := 'Could not switch to "' + FTarget + '".';
+    raise EInOutError.Create(Trim(Output));
+  end;
 end;
 
 end.
