@@ -40,6 +40,7 @@ type
     procedure CommitButtonClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
     procedure MessageChanged(Sender: TObject);
+    procedure MessageKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
   private
     FProject: TLazGitProject;
     FBranchesWorker: TBranchesWorker;
@@ -56,6 +57,9 @@ type
     FDiscardWorker: TDiscardWorker;
     procedure DiscardFiles(const Targets: TFileStatuses);
     procedure CheckDiscard;
+    procedure SetActionsEnabled(Value: Boolean);
+    procedure UpdateCommitButton;
+    procedure CommitFinished(Worker: TCommitWorker);
     procedure OpenFiles(const Targets: TFileStatuses);
     function StartIndex(Worker: TIndexWorker): Boolean;
     procedure ApplyTheme(Sender: TObject; Restore: Boolean);
@@ -77,7 +81,7 @@ implementation
 
 uses
   Controls, Dialogs, LazUTF8, LazIDEIntf, uIcons, uSettings, uTheme, uWorkerResult,
-  uDiffPreview, uEditor, uNewBranch;
+  LCLType, uBranch, uDiffPreview, uEditor, uNewBranch;
 
 {$R *.lfm}
 
@@ -196,13 +200,19 @@ begin
     MessageDlg('Git', 'No selected files exist in the working tree.', mtInformation, [mbOK], 0);
 end;
 
+procedure TLazGitProjectFrame.SetActionsEnabled(Value: Boolean);
+begin
+  BranchHeading.Enabled := Value;
+  StagedFiles.Enabled := Value;
+  ChangedFiles.Enabled := Value;
+  UpdateCommitButton;
+end;
+
 procedure TLazGitProjectFrame.DiscardFiles(const Targets: TFileStatuses);
 begin
   if not Assigned(FProject) or not BranchHeading.Enabled or (Length(Targets) = 0) then Exit;
   FDiscardWorker := TDiscardWorker.Create(FProject.Root, Targets);
-  BranchHeading.Enabled := False;
-  StagedFiles.Enabled := False;
-  ChangedFiles.Enabled := False;
+  SetActionsEnabled(False);
   FDiscardWorker.Start;
   if not FCompletionTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaStarted);
   FCompletionTimer.Enabled := True;
@@ -237,9 +247,7 @@ begin
     if Assigned(LazarusIDE) then LazarusIDE.DoCheckFilesOnDisk;
   end;
   FreeAndNil(FDiscardWorker);
-  BranchHeading.Enabled := True;
-  StagedFiles.Enabled := True;
-  ChangedFiles.Enabled := True;
+  SetActionsEnabled(True);
   RefreshFiles;
   if Error <> '' then MessageDlg('Discard changes', Error, mtError, [mbOK], 0);
 end;
@@ -250,9 +258,7 @@ begin
     and not Assigned(FBranchCheck) and not Assigned(FSwitchWorker);
   if not Result then Exit;
   FIndexWorker := Worker;
-  BranchHeading.Enabled := False;
-  StagedFiles.Enabled := False;
-  ChangedFiles.Enabled := False;
+  SetActionsEnabled(False);
   FIndexWorker.Start;
   // An index write can take over an active status refresh.
   if not FCompletionTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaStarted);
@@ -291,9 +297,7 @@ begin
     if not FIndexWorker.Finished then Exit;
     FStatusWorker := FIndexWorker;
     FIndexWorker := nil;
-    BranchHeading.Enabled := True;
-    StagedFiles.Enabled := True;
-    ChangedFiles.Enabled := True;
+    SetActionsEnabled(True);
   end;
   if not FStatusWorker.Finished then Exit;
   FCompletionTimer.Enabled := False;
@@ -307,8 +311,11 @@ begin
       if not StagedFiles.Visible then StagedFiles.Top := ChangedFiles.Top - 1;
       StagedFiles.UpdateFiles(FStatusWorker.Files);
       ChangedFiles.UpdateFiles(FStatusWorker.Files);
+      UpdateCommitButton;
     end;
-    if FStatusWorker is TIndexWorker then
+    if FStatusWorker is TCommitWorker then
+      CommitFinished(TCommitWorker(FStatusWorker))
+    else if FStatusWorker is TIndexWorker then
       DiffIndexFinished(TIndexWorker(FStatusWorker));
   finally
     FreeAndNil(FStatusWorker);
@@ -411,9 +418,7 @@ begin
   FTargetBranch := Target;
   FSourceBranch := Source;
   FBranchCheck := TBranchCheckWorker.Create(FProject.Root);
-  BranchHeading.Enabled := False;
-  StagedFiles.Enabled := False;
-  ChangedFiles.Enabled := False;
+  SetActionsEnabled(False);
   FBranchCheck.Start;
   if Assigned(FOnActivity) then FOnActivity(gaStarted);
   BranchDropdownTimer.Enabled := True;
@@ -460,9 +465,7 @@ begin
     end;
     FRefreshPending := True;
   end;
-  BranchHeading.Enabled := True;
-  StagedFiles.Enabled := True;
-  ChangedFiles.Enabled := True;
+  SetActionsEnabled(True);
   if FRefreshPending then RefreshFiles;
   if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
 end;
@@ -475,14 +478,52 @@ begin
   BranchMenu.PopUp(Anchor.X, Anchor.Y);
 end;
 
-procedure TLazGitProjectFrame.CommitButtonClick(Sender: TObject);
+procedure TLazGitProjectFrame.UpdateCommitButton;
 begin
-  MessageBox.Clear;
+  CommitButton.Enabled := Assigned(FProject) and BranchHeading.Enabled and
+    (FProject.Branch.Caption <> UnknownBranch) and (StagedFiles.ControlCount > 1) and
+    (Trim(MessageBox.Text) <> '');
+end;
+
+procedure TLazGitProjectFrame.CommitButtonClick(Sender: TObject);
+var
+  Worker: TCommitWorker;
+begin
+  if not Assigned(FProject) or not CommitButton.Enabled then Exit;
+  Worker := TCommitWorker.Create(FProject.Root, FProject.Branch.Caption, MessageBox.Text);
+  if not StartIndex(Worker) then Worker.Free;
+end;
+
+procedure TLazGitProjectFrame.CommitFinished(Worker: TCommitWorker);
+begin
+  if not Assigned(FProject) then Exit;
+  FProject.Branch.UpdateDirectory(FProject.Root, True);
+  if not Worker.IndexUpdated then Exit;
+  // The user may already be drafting the next commit while a hook runs.
+  if MessageBox.Text = Worker.MessageText then MessageBox.Clear;
+  CloseDiffPreview(FProject.Root);
+  RefreshBranchEditors(FProject);
+end;
+
+procedure TLazGitProjectFrame.MessageKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  Shift := Shift * [ssCtrl, ssShift, ssAlt, ssMeta];
+  if (Key = VK_ESCAPE) and (Shift = []) then
+  begin
+    Key := 0;
+    MessageBox.Clear;
+  end
+  else if (Key = VK_RETURN) and (Shift = [ssCtrl]) then
+  begin
+    Key := 0;
+    CommitButtonClick(Sender);
+  end;
 end;
 
 procedure TLazGitProjectFrame.MessageChanged(Sender: TObject);
 begin
   if Assigned(FProject) then FProject.CommitMessage := MessageBox.Text;
+  UpdateCommitButton;
 end;
 
 procedure TLazGitProjectFrame.UpdateBranch(Sender: TObject);
@@ -502,6 +543,7 @@ begin
     Branch := UTF8Copy(Branch, 1, PrefixChars) + '...' +
       UTF8Copy(Branch, BranchLength - SuffixChars + 1, SuffixChars);
   CommitButton.Caption := 'Commit to "' + StringReplace(Branch, '&', '&&', [rfReplaceAll]) + '"';
+  UpdateCommitButton;
 end;
 
 procedure TLazGitProjectFrame.FitHeading(Sender: TObject);

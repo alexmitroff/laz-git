@@ -17,7 +17,6 @@ type
     procedure InitializeWnd; override;
     procedure Change; override;
     procedure Resize; override;
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
     destructor Destroy; override;
   end;
@@ -25,11 +24,11 @@ type
 implementation
 
 uses
-  Forms, LCLType,
+  Forms,
   {$IFDEF LCLGTK2}
   Gtk2, Glib2;
   {$ELSE}
-  Graphics, LCLIntf;
+  Graphics, LCLIntf, LCLType;
   {$ENDIF}
 
 procedure TLazGitMessage.InitializeWnd;
@@ -108,21 +107,6 @@ begin
     Measure.Free;
   end;
   {$ENDIF}
-end;
-
-procedure TLazGitMessage.KeyDown(var Key: Word; Shift: TShiftState);
-var
-  Modifiers: TShiftState;
-begin
-  Modifiers := Shift * [ssCtrl, ssShift, ssAlt, ssMeta];
-  if ((Key = VK_ESCAPE) and (Modifiers = [])) or
-     ((Key = VK_RETURN) and (Modifiers = [ssCtrl])) then
-  begin
-    Key := 0;
-    Clear;
-    Exit;
-  end;
-  inherited KeyDown(Key, Shift);
 end;
 
 end.

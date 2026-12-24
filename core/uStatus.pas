@@ -57,7 +57,7 @@ type
     FError: string;
     function GetError: string;
   protected
-    FVerificationError: string;
+    FVerificationError, FUpdatedText: string;
     function WriteIndex(out Output: string): Boolean; virtual;
     procedure Lookup; override;
   public
@@ -65,6 +65,16 @@ type
     procedure FinishWrite;
     property Error: string read GetError;
     property IndexUpdated: Boolean read FIndexUpdated;
+  end;
+
+  TCommitWorker = class(TIndexWorker)
+  private
+    FBranch, FMessage: string;
+  protected
+    function WriteIndex(out Output: string): Boolean; override;
+  public
+    constructor Create(const Root, Branch, MessageText: string);
+    property MessageText: string read FMessage;
   end;
 
 implementation
@@ -233,6 +243,7 @@ constructor TIndexWorker.Create(const Root: string; const Targets: TFileStatuses
 begin
   inherited Create(Root);
   FPhase := Writing;
+  FUpdatedText := 'Git index updated';
   FTargets := Targets;
   FUnstage := Unstage;
 end;
@@ -254,7 +265,7 @@ begin
   if FIndexUpdated and not Success then
   begin
     if Result <> '' then Result := LineEnding + Result;
-    Result := 'Git index updated, but the file list could not be refreshed.' + Result;
+    Result := FUpdatedText + ', but the file list could not be refreshed.' + Result;
   end;
   if FVerificationError <> '' then
     Result := Trim('Git index updated, but verification failed: ' + FVerificationError +
@@ -308,6 +319,38 @@ begin
   end;
   if InterlockedCompareExchange(FPhase, Refreshing, Writing) = Writing then
     inherited Lookup;
+end;
+
+constructor TCommitWorker.Create(const Root, Branch, MessageText: string);
+begin
+  inherited Create(Root, nil, False);
+  FUpdatedText := 'Commit created';
+  FBranch := Branch;
+  FMessage := MessageText;
+end;
+
+function TCommitWorker.WriteIndex(out Output: string): Boolean;
+var
+  Data: string;
+begin
+  Result := False;
+  Output := 'Enter a commit message.';
+  if Trim(FMessage) = '' then Exit;
+  Output := 'Repository or branch changed. Refresh before committing.';
+  if not RunGit(FRoot, ['rev-parse', '--show-toplevel'], '', Data) or
+    (Data <> FRoot + #10) then Exit;
+  if not RunGit(FRoot, ['symbolic-ref', '--quiet', 'HEAD'], '', Data) or
+    (Data <> 'refs/heads/' + FBranch + #10) then Exit;
+  // The displayed list can be stale. Exit code 1 means the index differs from HEAD.
+  if not RunGit(FRoot, ['diff', '--cached', '--quiet', '--no-ext-diff', '--'], '', Data, 1) then
+  begin
+    Output := Trim(Data);
+    if Output = '' then Output := 'No staged changes to commit.';
+    Exit;
+  end;
+  // No paths or -a: commit exactly the index, including staged edits from unsaved buffers.
+  Result := RunGit(FRoot, ['commit', '--file=-'], FMessage, Output);
+  if not Result and (Trim(Output) = '') then Output := 'Git could not create the commit.';
 end;
 
 end.

@@ -101,6 +101,7 @@ object LazGitProjectFrame: TLazGitProjectFrame
       WantTabs = False
       WordWrap = True
       OnChange = MessageChanged
+      OnKeyDown = MessageKeyDown
     end
     object CommitButton: TButton
       Top = 136
@@ -110,6 +111,7 @@ object LazGitProjectFrame: TLazGitProjectFrame
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 8
       Caption = 'Commit'
+      Enabled = False
       TabOrder = 1
       OnClick = CommitButtonClick
     end
