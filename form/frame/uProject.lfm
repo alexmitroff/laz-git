@@ -49,17 +49,21 @@ object LazGitProjectFrame: TLazGitProjectFrame
         Align = alLeft
         BorderSpacing.Right = 6
         Caption = 'B'
+        Cursor = crHandPoint
         Layout = tlCenter
+        OnClick = BranchLabelClick
       end
       object BranchLabel: TLabel
         Align = alClient
-        Caption = 'branch name'
+        Caption = 'branch name ▾'
+        Cursor = crHandPoint
         Font.Style = [fsBold]
         Layout = tlCenter
         ParentFont = False
         ShowAccelChar = False
         ShowHint = True
         WordWrap = False
+        OnClick = BranchLabelClick
         OnResize = FitHeading
       end
       object BranchMenuButton: TSpeedButton
@@ -161,6 +165,24 @@ object LazGitProjectFrame: TLazGitProjectFrame
         end
       end
     end
+  end
+  object BranchDropdown: TPopupMenu
+    object BranchDropdownSeparator: TMenuItem
+      Caption = '-'
+    end
+    object BranchDropdownNewBranch: TMenuItem
+      Caption = 'New branch'
+      Enabled = False
+    end
+    object BranchDropdownNewBranchFromHere: TMenuItem
+      Caption = 'New branch from here'
+      Enabled = False
+    end
+  end
+  object BranchDropdownTimer: TTimer
+    Enabled = False
+    Interval = 25
+    OnTimer = CheckBranches
   end
   object BranchMenu: TPopupMenu
     Alignment = paRight

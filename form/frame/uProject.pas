@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, Forms, ExtCtrls, StdCtrls, Buttons, Menus, uMessage, uProjects, uStatus,
-  uFileList, uFileRowStaged, uFileRowUnstaged;
+  uFileList, uFileRowStaged, uFileRowUnstaged, uBranches;
 
 type
   TLazGitProjectFrame = class(TFrame)
@@ -17,6 +17,11 @@ type
     BranchHeading: TPanel;
     BranchIcon: TLabel;
     BranchLabel: TLabel;
+    BranchDropdown: TPopupMenu;
+    BranchDropdownSeparator: TMenuItem;
+    BranchDropdownNewBranch: TMenuItem;
+    BranchDropdownNewBranchFromHere: TMenuItem;
+    BranchDropdownTimer: TTimer;
     BranchMenuButton: TSpeedButton;
     BranchMenu: TPopupMenu;
     BranchMenuCommitMenu: TMenuItem;
@@ -28,12 +33,15 @@ type
     StagedHeading: TLazGitFileRowStaged;
     ChangedFiles: TLazGitFileList;
     ChangedHeading: TLazGitFileRowUnstaged;
+    procedure BranchLabelClick(Sender: TObject);
+    procedure CheckBranches(Sender: TObject);
     procedure BranchMenuButtonClick(Sender: TObject);
     procedure CommitButtonClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
     procedure MessageChanged(Sender: TObject);
   private
     FProject: TLazGitProject;
+    FBranchesWorker: TBranchesWorker;
     FCompletionTimer: TTimer;
     FRefreshPending: Boolean;
     FStatusWorker: TStatusWorker;
@@ -95,6 +103,9 @@ end;
 destructor TLazGitProjectFrame.Destroy;
 begin
   FreeAndNil(FCompletionTimer);
+  if Assigned(BranchDropdownTimer) then BranchDropdownTimer.Enabled := False;
+  if Assigned(FBranchesWorker) then FBranchesWorker.Terminate;
+  FBranchesWorker.Free;
   if Assigned(GitSettings) then GitSettings.RemoveHandlerAfterWrite(@ApplyTheme);
   if Assigned(FProject) then FProject.Branch.OnCaptionChanged := nil;
   if Assigned(FStatusWorker) then FStatusWorker.Terminate;
@@ -227,6 +238,50 @@ begin
   inherited Notification(AComponent, Operation);
 end;
 
+procedure TLazGitProjectFrame.BranchLabelClick(Sender: TObject);
+begin
+  if not Assigned(FProject) or Assigned(FBranchesWorker) then Exit;
+  FBranchesWorker := TBranchesWorker.Create(FProject.Root);
+  FBranchesWorker.Start;
+  BranchDropdownTimer.Enabled := True;
+end;
+
+procedure TLazGitProjectFrame.CheckBranches(Sender: TObject);
+var
+  Anchor: TPoint;
+  Branch: string;
+  Item, Items: TMenuItem;
+  I: Integer;
+begin
+  if not FBranchesWorker.Finished then Exit;
+  BranchDropdownTimer.Enabled := False;
+  try
+    if not Assigned(FProject) or not BranchLabel.IsVisible then Exit;
+    if not AcceptWorkerResult(FBranchesWorker) then
+    begin
+      if not FBranchesWorker.Terminated then
+        MessageDlg('Git', FBranchesWorker.FailureMessage, mtError, [mbOK], 0);
+      Exit;
+    end;
+    Items := BranchDropdown.Items;
+    for I := BranchDropdownSeparator.MenuIndex - 1 downto 0 do Items[I].Free;
+    BranchDropdownSeparator.Visible := Length(FBranchesWorker.Branches) > 0;
+    for Branch in FBranchesWorker.Branches do
+    begin
+      Item := TMenuItem.Create(BranchDropdown);
+      Item.Caption := StringReplace(Branch, '&', '&&', [rfReplaceAll]);
+      Item.Checked := Branch = FBranchesWorker.CurrentBranch;
+      Item.Enabled := False;
+      if Item.Checked then Items.Insert(0, Item)
+      else Items.Insert(BranchDropdownSeparator.MenuIndex, Item);
+    end;
+  finally
+    FreeAndNil(FBranchesWorker);
+  end;
+  Anchor := BranchLabel.ClientToScreen(Point(0, BranchLabel.Height));
+  BranchDropdown.PopUp(Anchor.X, Anchor.Y);
+end;
+
 procedure TLazGitProjectFrame.BranchMenuButtonClick(Sender: TObject);
 var
   Anchor: TPoint;
@@ -269,18 +324,19 @@ const
   Ellipsis = '…';
 var
   Heading: TLabel;
-  FullName: string;
+  FullName, Suffix: string;
   Lo, Hi, Mid: Integer;
 begin
   if (FProject = nil) or (Parent = nil) or (csLoading in ComponentState) then Exit;
   Heading := Sender as TLabel;
   FullName := Heading.Hint;
+  if Heading = BranchLabel then Suffix := ' ▾' else Suffix := '';
   if (Heading = ProjectLabel) and (ExtractFileName(FullName) <> '') then
     FullName := ExtractFileName(FullName);
   Heading.Canvas.Font.Assign(Heading.Font);
-  if Heading.Canvas.TextWidth(FullName) <= Heading.ClientWidth then
+  if Heading.Canvas.TextWidth(FullName + Suffix) <= Heading.ClientWidth then
   begin
-    Heading.Caption := FullName;
+    Heading.Caption := FullName + Suffix;
     Exit;
   end;
   Lo := 0;
@@ -288,12 +344,12 @@ begin
   while Lo < Hi do
   begin
     Mid := (Lo + Hi + 1) div 2;
-    if Heading.Canvas.TextWidth(UTF8Copy(FullName, 1, Mid) + Ellipsis) <= Heading.ClientWidth then
+    if Heading.Canvas.TextWidth(UTF8Copy(FullName, 1, Mid) + Ellipsis + Suffix) <= Heading.ClientWidth then
       Lo := Mid
     else
       Hi := Mid - 1;
   end;
-  Heading.Caption := UTF8Copy(FullName, 1, Lo) + Ellipsis;
+  Heading.Caption := UTF8Copy(FullName, 1, Lo) + Ellipsis + Suffix;
 end;
 
 end.
