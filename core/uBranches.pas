@@ -5,7 +5,7 @@ unit uBranches;
 interface
 
 uses
-  SysUtils, uWorker;
+  SysUtils, uWorker, uStatus;
 
 type
   TBranchesWorker = class(TGitWorker)
@@ -31,6 +31,16 @@ type
     constructor Create(const Root, BranchName: string);
     property BranchName: string read FName;
     property Valid: Boolean read FValid;
+  end;
+
+  TBranchCheckWorker = class(TStatusWorker)
+  private
+    FConflict: string;
+  protected
+    procedure Lookup; override;
+  public
+    property Root: string read FRoot;
+    property Conflict: string read FConflict;
   end;
 
 implementation
@@ -102,6 +112,21 @@ begin
   // --branch can expand previous-checkout shorthand. Only accept literal names.
   FValid := RunGit(FRoot, ['check-ref-format', '--branch', FName], '', Output)
     and (Output = FName + #10);
+end;
+
+procedure TBranchCheckWorker.Lookup;
+var
+  Item: TFileStatus;
+begin
+  // One record per tracked path, even when both the index and worktree changed.
+  ReadStatus('--untracked-files=no');
+  if not Success then Exit;
+  for Item in Files do
+    if Item.WorkTreeCode = 'U' then
+    begin
+      FConflict := Item.Path;
+      Exit;
+    end;
 end;
 
 end.

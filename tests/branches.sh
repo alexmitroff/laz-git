@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/branches.pas
+fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/branchcheck.pas
 mkdir "$tmp/repo"
 cd "$tmp/repo"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -43,7 +44,35 @@ for name in '@{-1}' HEAD '-option' 'two words' 'x..y' 'foo.lock' 'x/'; do
   [[ $("$tmp/branches" "$name") == invalid ]]
 done
 
+# Branch checks must see fresh staged and unstaged changes without counting ?? files.
+git config user.name test
+git config user.email test@example.com
+printf 'base\n' > tracked
+touch removed
+git add tracked removed
+git commit -qm files
+[[ $("$tmp/branchcheck") == 'tracked: 0' ]]
+touch untracked
+[[ $("$tmp/branchcheck") == 'tracked: 0' ]]
+printf 'ours\n' > tracked
+[[ $("$tmp/branchcheck") == 'tracked: 1' ]]
+git add tracked
+[[ $("$tmp/branchcheck") == 'tracked: 1' ]]
+printf 'more\n' >> tracked
+[[ $("$tmp/branchcheck") == 'tracked: 1' ]]
+rm removed
+[[ $("$tmp/branchcheck") == 'tracked: 2' ]]
+git restore --worktree tracked removed
+git switch -qc ours
+git commit -qm ours
+git switch -qc theirs HEAD^
+printf 'theirs\n' > tracked
+git commit -qam theirs
+if git merge -q ours > /dev/null; then exit 1; fi
+[[ $("$tmp/branchcheck") == 'conflict: tracked' ]]
+
 # A failed Git command must not look like an empty repository.
 cd "$tmp"
+[[ $(./branchcheck) == failed ]]
 if ./branches > actual 2> error; then exit 1; fi
 grep -q 'Cannot list local branches' error

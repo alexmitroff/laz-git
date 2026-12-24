@@ -5,15 +5,17 @@ unit uProjects;
 interface
 
 uses
-  Classes, ExtCtrls, uBranch, uWorker;
+  Classes, ExtCtrls, uBranch, uBranches, uWorker;
 
 type
   TLazGitProject = class(TComponent)
   private
     FRoot, FMessage: string;
     FBranch: TBranchTracker;
+    function UnsavedFiles: string;
   public
     constructor Create(AOwner: TComponent; const ARoot: string); reintroduce;
+    function ConfirmBranchSwitch(Check: TBranchCheckWorker; const Target: string): Boolean;
     property Root: string read FRoot;
     property Branch: TBranchTracker read FBranch;
     property CommitMessage: string read FMessage write FMessage;
@@ -48,7 +50,7 @@ type
 implementation
 
 uses
-  SysUtils, SrcEditorIntf, uWorkerResult;
+  SysUtils, Controls, Dialogs, LazFileUtils, SrcEditorIntf, uWorkerResult;
 
 constructor TLazGitProject.Create(AOwner: TComponent; const ARoot: string);
 begin
@@ -56,6 +58,67 @@ begin
   FRoot := ARoot;
   FBranch := TBranchTracker.Create(Self);
   FBranch.UpdateDirectory(FRoot, False);
+end;
+
+function TLazGitProject.UnsavedFiles: string;
+var
+  I: Integer;
+  Editor: TSourceEditorInterface;
+  Path, Directory, Marker: string;
+begin
+  Result := '';
+  for I := 0 to SourceEditorManagerIntf.SourceEditorCount - 1 do
+  begin
+    Editor := SourceEditorManagerIntf.SourceEditors[I];
+    if not Assigned(Editor) or not Editor.Modified or not FilenameIsAbsolute(Editor.FileName) then Continue;
+    Path := GetPhysicalFilename(Editor.FileName, pfeOriginal);
+    if not FileIsInPath(Path, FRoot) then Continue;
+    // Nested repositories and linked worktrees own their own editor buffers.
+    Directory := ExtractFileDir(Path);
+    while FileIsInPath(Directory, FRoot) do
+    begin
+      Marker := IncludeTrailingPathDelimiter(Directory) + '.git';
+      if DirectoryExists(Marker) or FileExists(Marker) then Break;
+      Directory := ExtractFileDir(Directory);
+    end;
+    if CompareFilenames(Directory, FRoot) <> 0 then Continue;
+    Result := Result + LineEnding + ExtractRelativePath(IncludeTrailingPathDelimiter(FRoot), Path);
+  end;
+end;
+
+function TLazGitProject.ConfirmBranchSwitch(Check: TBranchCheckWorker; const Target: string): Boolean;
+var
+  Unsaved, Changes: string;
+  Count: Integer;
+begin
+  Result := False;
+  if not Assigned(Check) or not Check.Finished or Check.Terminated or (Check.Root <> FRoot) then Exit;
+  if not AcceptWorkerResult(Check) or not Check.Success then
+  begin
+    MessageDlg('Cannot switch branch', 'Could not check repository status.', mtError, [mbOK], 0);
+    Exit;
+  end;
+  if Check.Conflict <> '' then
+  begin
+    MessageDlg('Cannot switch branch', 'Resolve conflicts before switching branches.' +
+      LineEnding + Check.Conflict, mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  if not Assigned(SourceEditorManagerIntf) then Exit;
+  Unsaved := UnsavedFiles;
+  if Unsaved <> '' then
+  begin
+    MessageDlg('Cannot switch branch', 'Save or discard unsaved changes before switching branches:' +
+      LineEnding + Unsaved, mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  Count := Length(Check.Files);
+  if Count = 0 then Exit(True);
+  if Count = 1 then Changes := '1 tracked file has uncommitted changes.'
+  else Changes := Format('%d tracked files have uncommitted changes.', [Count]);
+  Result := QuestionDlg('Switch branch', Changes + LineEnding +
+    'These changes may carry over to "' + Target + '".', mtWarning,
+    [mrCancel, 'IsDefault', 'IsCancel', mrOK, 'Switch branch'], 0) = mrOK;
 end;
 
 procedure TRootWorker.Lookup;

@@ -20,6 +20,7 @@ type
     FSuccess: Boolean;
   protected
     FRoot: string;
+    procedure ReadStatus(const UntrackedOption: string);
     procedure Lookup; override;
   public
     constructor Create(const Root: string);
@@ -63,6 +64,11 @@ begin
 end;
 
 procedure TStatusWorker.Lookup;
+begin
+  ReadStatus('--untracked-files=all');
+end;
+
+procedure TStatusWorker.ReadStatus(const UntrackedOption: string);
 var
   Output: string;
   Offset, Stop, Count: SizeInt;
@@ -70,7 +76,7 @@ var
   Conflict: Boolean;
 begin
   if not RunGit(FRoot, ['--no-optional-locks', 'status', '--porcelain=v1',
-    '-z', '--untracked-files=all'], '', Output) then Exit;
+    '-z', UntrackedOption], '', Output) then Exit;
 
   Offset := 1;
   Count := 0;
