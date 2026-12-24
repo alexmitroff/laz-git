@@ -195,6 +195,7 @@ object LazGitProjectFrame: TLazGitProjectFrame
       object BranchMenuCommitMenuUndoLastCommit: TMenuItem
         Caption = 'Undo Last Commit'
         Enabled = False
+        OnClick = UndoLastCommitClick
       end
     end
   end

@@ -38,6 +38,7 @@ type
     procedure NewBranchClick(Sender: TObject);
     procedure BranchMenuButtonClick(Sender: TObject);
     procedure CommitButtonClick(Sender: TObject);
+    procedure UndoLastCommitClick(Sender: TObject);
     procedure FitHeading(Sender: TObject);
     procedure MessageChanged(Sender: TObject);
     procedure MessageKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -55,11 +56,13 @@ type
     FStatusWorker: TStatusWorker;
     FIndexWorker: TIndexWorker;
     FDiscardWorker: TDiscardWorker;
+    FUndoCheck: TUndoCheckWorker;
+    procedure CheckUndo;
     procedure DiscardFiles(const Targets: TFileStatuses);
     procedure CheckDiscard;
     procedure SetActionsEnabled(Value: Boolean);
     procedure UpdateCommitButton;
-    procedure CommitFinished(Worker: TCommitWorker);
+    procedure CommitFinished(Worker: TIndexWorker);
     procedure OpenFiles(const Targets: TFileStatuses);
     function StartIndex(Worker: TIndexWorker): Boolean;
     procedure ApplyTheme(Sender: TObject; Restore: Boolean);
@@ -122,6 +125,8 @@ end;
 destructor TLazGitProjectFrame.Destroy;
 begin
   FreeAndNil(FCompletionTimer);
+  if Assigned(FUndoCheck) then FUndoCheck.Terminate;
+  FUndoCheck.Free;
   if Assigned(FDiscardWorker) then
   begin
     if FDiscardWorker.Writing then FDiscardWorker.WaitFor else FDiscardWorker.Terminate;
@@ -255,7 +260,7 @@ end;
 function TLazGitProjectFrame.StartIndex(Worker: TIndexWorker): Boolean;
 begin
   Result := Assigned(FProject) and not Assigned(FIndexWorker) and not Assigned(FDiscardWorker)
-    and not Assigned(FBranchCheck) and not Assigned(FSwitchWorker);
+    and not Assigned(FBranchCheck) and not Assigned(FSwitchWorker) and not Assigned(FUndoCheck);
   if not Result then Exit;
   FIndexWorker := Worker;
   SetActionsEnabled(False);
@@ -270,7 +275,7 @@ begin
   if not Assigned(FProject) then Exit;
   // Coalesce clicks during a lookup or index write into one follow-up read.
   FRefreshPending := Assigned(FStatusWorker) or Assigned(FIndexWorker) or Assigned(FDiscardWorker)
-    or Assigned(FBranchCheck) or Assigned(FSwitchWorker);
+    or Assigned(FBranchCheck) or Assigned(FSwitchWorker) or Assigned(FUndoCheck);
   if FRefreshPending then Exit;
   FStatusWorker := TStatusWorker.Create(FProject.Root);
   FStatusWorker.Start;
@@ -283,6 +288,11 @@ var
   Error: string;
   Completed: Boolean;
 begin
+  if Assigned(FUndoCheck) then
+  begin
+    CheckUndo;
+    Exit;
+  end;
   if Assigned(FDiscardWorker) then
   begin
     CheckDiscard;
@@ -313,8 +323,8 @@ begin
       ChangedFiles.UpdateFiles(FStatusWorker.Files);
       UpdateCommitButton;
     end;
-    if FStatusWorker is TCommitWorker then
-      CommitFinished(TCommitWorker(FStatusWorker))
+    if (FStatusWorker is TCommitWorker) or (FStatusWorker is TUndoWorker) then
+      CommitFinished(TIndexWorker(FStatusWorker))
     else if FStatusWorker is TIndexWorker then
       DiffIndexFinished(TIndexWorker(FStatusWorker));
   finally
@@ -479,10 +489,61 @@ begin
 end;
 
 procedure TLazGitProjectFrame.UpdateCommitButton;
+var
+  Ready: Boolean;
 begin
-  CommitButton.Enabled := Assigned(FProject) and BranchHeading.Enabled and
-    (FProject.Branch.Caption <> UnknownBranch) and (StagedFiles.ControlCount > 1) and
-    (Trim(MessageBox.Text) <> '');
+  Ready := Assigned(FProject) and BranchHeading.Enabled
+    and (FProject.Branch.Caption <> UnknownBranch);
+  BranchMenuCommitMenuUndoLastCommit.Enabled := Ready;
+  CommitButton.Enabled := Ready and (StagedFiles.ControlCount > 1) and (Trim(MessageBox.Text) <> '');
+end;
+
+procedure TLazGitProjectFrame.UndoLastCommitClick(Sender: TObject);
+begin
+  if not Assigned(FProject) or not BranchMenuCommitMenuUndoLastCommit.Enabled then Exit;
+  FUndoCheck := TUndoCheckWorker.Create(FProject.Root, FProject.Branch.Caption);
+  SetActionsEnabled(False);
+  FUndoCheck.Start;
+  if not FCompletionTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaStarted);
+  FCompletionTimer.Enabled := True;
+end;
+
+procedure TLazGitProjectFrame.CheckUndo;
+var
+  Prompt, Subject: string;
+  Worker: TUndoWorker;
+begin
+  if not FUndoCheck.Finished then Exit;
+  if Assigned(FStatusWorker) and not FStatusWorker.Finished then Exit;
+  FreeAndNil(FStatusWorker);
+  FCompletionTimer.Enabled := False;
+  if Assigned(FOnActivity) then FOnActivity(gaFinished);
+  Worker := nil;
+  try
+    if Assigned(FProject) and AcceptWorkerResult(FUndoCheck) then
+    begin
+      Subject := Copy(FUndoCheck.MessageText, 1, Pos(#10, FUndoCheck.MessageText + #10) - 1);
+      Prompt := 'Undo the last commit on "' + FUndoCheck.Branch + '"?' + LineEnding +
+        FProject.Root + LineEnding + LineEnding + Copy(FUndoCheck.Head, 1, 12) + '  ' +
+        UTF8Copy(Subject, 1, 120) + LineEnding + LineEnding +
+        'This moves the local branch back one commit. The changes stay staged.' + LineEnding +
+        'Your working files and existing staged edits will be kept.';
+      if QuestionDlg('Undo Last Commit', Prompt, mtWarning,
+        [mrCancel, 'IsDefault', 'IsCancel', mrOK, 'Undo commit'], 0) = mrOK then
+        Worker := TUndoWorker.Create(FUndoCheck);
+    end
+    else if FUndoCheck.FailureMessage <> '' then
+      MessageDlg('Undo Last Commit', FUndoCheck.FailureMessage, mtError, [mbOK], 0);
+  finally
+    FreeAndNil(FUndoCheck);
+  end;
+  if Assigned(Worker) then
+  begin
+    if StartIndex(Worker) then Exit;
+    Worker.Free;
+  end;
+  SetActionsEnabled(True);
+  RefreshFiles;
 end;
 
 procedure TLazGitProjectFrame.CommitButtonClick(Sender: TObject);
@@ -494,13 +555,17 @@ begin
   if not StartIndex(Worker) then Worker.Free;
 end;
 
-procedure TLazGitProjectFrame.CommitFinished(Worker: TCommitWorker);
+procedure TLazGitProjectFrame.CommitFinished(Worker: TIndexWorker);
 begin
   if not Assigned(FProject) then Exit;
   FProject.Branch.UpdateDirectory(FProject.Root, True);
   if not Worker.IndexUpdated then Exit;
   // The user may already be drafting the next commit while a hook runs.
-  if MessageBox.Text = Worker.MessageText then MessageBox.Clear;
+  if Worker is TUndoWorker then
+  begin
+    if MessageBox.Text = '' then MessageBox.Text := TUndoWorker(Worker).MessageText;
+  end
+  else if MessageBox.Text = TCommitWorker(Worker).MessageText then MessageBox.Clear;
   CloseDiffPreview(FProject.Root);
   RefreshBranchEditors(FProject);
 end;

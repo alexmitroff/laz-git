@@ -35,6 +35,8 @@ type
     FSuccess: Boolean;
   protected
     FRoot: string;
+    function OnBranch(const Branch: string): Boolean;
+    procedure CheckUndoState(const Branch: string);
     procedure ReadStatus(const UntrackedOption: string);
     procedure Lookup; override;
   public
@@ -74,6 +76,28 @@ type
     function WriteIndex(out Output: string): Boolean; override;
   public
     constructor Create(const Root, Branch, MessageText: string);
+    property MessageText: string read FMessage;
+  end;
+
+  TUndoCheckWorker = class(TStatusWorker)
+  private
+    FBranch, FHead, FParent, FMessage: string;
+  protected
+    procedure Lookup; override;
+  public
+    constructor Create(const Root, Branch: string);
+    property Branch: string read FBranch;
+    property Head: string read FHead;
+    property MessageText: string read FMessage;
+  end;
+
+  TUndoWorker = class(TIndexWorker)
+  private
+    FBranch, FHead, FParent, FMessage: string;
+  protected
+    function WriteIndex(out Output: string): Boolean; override;
+  public
+    constructor Create(Check: TUndoCheckWorker);
     property MessageText: string read FMessage;
   end;
 
@@ -329,6 +353,15 @@ begin
   FMessage := MessageText;
 end;
 
+function TStatusWorker.OnBranch(const Branch: string): Boolean;
+var
+  Data: string;
+begin
+  Result := RunGit(FRoot, ['rev-parse', '--show-toplevel'], '', Data) and
+    (Data = FRoot + #10) and RunGit(FRoot, ['symbolic-ref', '--quiet', 'HEAD'], '', Data)
+    and (Data = 'refs/heads/' + Branch + #10);
+end;
+
 function TCommitWorker.WriteIndex(out Output: string): Boolean;
 var
   Data: string;
@@ -337,10 +370,7 @@ begin
   Output := 'Enter a commit message.';
   if Trim(FMessage) = '' then Exit;
   Output := 'Repository or branch changed. Refresh before committing.';
-  if not RunGit(FRoot, ['rev-parse', '--show-toplevel'], '', Data) or
-    (Data <> FRoot + #10) then Exit;
-  if not RunGit(FRoot, ['symbolic-ref', '--quiet', 'HEAD'], '', Data) or
-    (Data <> 'refs/heads/' + FBranch + #10) then Exit;
+  if not OnBranch(FBranch) then Exit;
   // The displayed list can be stale. Exit code 1 means the index differs from HEAD.
   if not RunGit(FRoot, ['diff', '--cached', '--quiet', '--no-ext-diff', '--'], '', Data, 1) then
   begin
@@ -351,6 +381,71 @@ begin
   // No paths or -a: commit exactly the index, including staged edits from unsaved buffers.
   Result := RunGit(FRoot, ['commit', '--file=-'], FMessage, Output);
   if not Result and (Trim(Output) = '') then Output := 'Git could not create the commit.';
+end;
+
+procedure TStatusWorker.CheckUndoState(const Branch: string);
+const
+  Markers: array[0..6] of string = ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD',
+    'rebase-apply', 'rebase-merge', 'sequencer', 'BISECT_START');
+var
+  Dir, Marker, Data: string;
+begin
+  if not OnBranch(Branch) then
+    raise EInOutError.Create('Undo requires the selected local branch to be checked out.');
+  if not RunGit(FRoot, ['rev-parse', '--absolute-git-dir'], '', Dir) or (Length(Dir) < 2) then
+    raise EInOutError.Create('Cannot check repository state.');
+  SetLength(Dir, Length(Dir) - 1);
+  for Marker in Markers do
+    if FileGetAttr(IncludeTrailingPathDelimiter(Dir) + Marker) <> -1 then
+      raise EInOutError.Create('Finish the current Git operation before undoing a commit.');
+  if not RunGit(FRoot, ['ls-files', '--unmerged', '-z'], '', Data) or (Data <> '') then
+    raise EInOutError.Create('Cannot verify that the index is free of conflicts.');
+end;
+
+constructor TUndoCheckWorker.Create(const Root, Branch: string);
+begin
+  inherited Create(Root);
+  FBranch := Branch;
+end;
+
+procedure TUndoCheckWorker.Lookup;
+var
+  Data: string;
+  First, Last: SizeInt;
+begin
+  CheckUndoState(FBranch);
+  if not RunGit(FRoot, ['--no-replace-objects', 'log', '-1', '--no-show-signature',
+    '--format=format:%H%x00%P%x00%B', 'HEAD', '--'], '', Data) then
+    raise EInOutError.Create('No commit available to undo. ' + Trim(Data));
+  First := Pos(#0, Data);
+  Last := PosEx(#0, Data, First + 1);
+  if (First < 2) or (Last <= First) then raise EInOutError.Create('Cannot read the last commit.');
+  FHead := Copy(Data, 1, First - 1);
+  FParent := Copy(Data, First + 1, Last - First - 1);
+  if FParent = '' then raise EInOutError.Create('Cannot undo a commit without an available parent.');
+  if Pos(' ', FParent) > 0 then raise EInOutError.Create('Undo is unavailable for merge commits.');
+  FMessage := TrimRight(Copy(Data, Last + 1, MaxInt));
+end;
+
+constructor TUndoWorker.Create(Check: TUndoCheckWorker);
+begin
+  inherited Create(Check.FRoot, nil, False);
+  FUpdatedText := 'Commit undone';
+  FBranch := Check.FBranch;
+  FHead := Check.FHead;
+  FParent := Check.FParent;
+  FMessage := Check.FMessage;
+end;
+
+function TUndoWorker.WriteIndex(out Output: string): Boolean;
+begin
+  Output := 'Cannot verify the commit and its parent.';
+  if (FHead = '') or (Length(FParent) <> Length(FHead)) then Exit(False);
+  CheckUndoState(FBranch);
+  // Move only the confirmed ref, atomically rejecting a changed tip. Never rewrite the index.
+  Result := RunGit(FRoot, ['update-ref', '--no-deref', '-m', 'LazGit: undo last commit',
+    'refs/heads/' + FBranch, FParent, FHead], '', Output);
+  if not Result and (Trim(Output) = '') then Output := 'Could not undo the last commit.';
 end;
 
 end.

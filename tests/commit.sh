@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/commit.pas
+fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/undo.pas
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q -b work "$tmp/repo"
 cd "$tmp/repo"
@@ -38,3 +39,32 @@ rm .git/hooks/commit-msg
 ../commit work retry
 [[ $(git rev-parse HEAD^{tree}) == "$tree" && $(cat file) == latest ]]
 [[ $(git rev-list --count HEAD) == 2 ]]
+
+git commit --amend -qm "$message"
+parent=$(git rev-parse HEAD^)
+git add untracked
+echo newer > untracked
+tree=$(git write-tree)
+if ../undo stale 2>../error; then exit 1; fi
+grep -q 'local branch' ../error
+git rev-parse HEAD > .git/MERGE_HEAD
+if ../undo work 2>../error; then exit 1; fi
+grep -q 'current Git operation' ../error
+rm .git/MERGE_HEAD
+[[ $(../undo work) == "$message" ]]
+[[ $(git rev-parse HEAD) == "$parent" && $(git write-tree) == "$tree" ]]
+[[ $(cat file) == latest && $(cat untracked) == newer ]]
+if ../undo work 2>../error; then exit 1; fi
+grep -q 'without an available parent' ../error
+../commit work retry
+if ../undo work advance 2>../error; then exit 1; fi
+[[ $(git log -1 --format=%s) == newer ]]
+git switch -q --detach
+if ../undo work 2>../error; then exit 1; fi
+grep -q 'local branch' ../error
+git switch -qc side HEAD^
+git commit --allow-empty -qm side
+git switch -q work
+git merge -qm merge side
+if ../undo work 2>../error; then exit 1; fi
+grep -q 'merge commits' ../error
