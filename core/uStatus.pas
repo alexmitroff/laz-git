@@ -14,6 +14,21 @@ type
   end;
   TFileStatuses = array of TFileStatus;
 
+  TDiscardWorker = class(TGitWorker)
+  private
+    FRoot, FSnapshot: string;
+    FTargets: TFileStatuses;
+    FWriting: Boolean;
+    function MatchesTargets(const Data: string): Boolean;
+  protected
+    procedure Lookup; override;
+  public
+    constructor Create(const Root: string; const Targets: TFileStatuses);
+    constructor CreateConfirmed(Check: TDiscardWorker);
+    property Targets: TFileStatuses read FTargets;
+    property Writing: Boolean read FWriting;
+  end;
+
   TStatusWorker = class(TGitWorker)
   private
     FFiles: TFileStatuses;
@@ -55,7 +70,109 @@ type
 implementation
 
 uses
-  StrUtils, SysUtils;
+  Classes, StrUtils, SysUtils;
+
+constructor TDiscardWorker.Create(const Root: string; const Targets: TFileStatuses);
+begin
+  inherited Create(True);
+  FRoot := Root;
+  FTargets := Targets;
+end;
+
+constructor TDiscardWorker.CreateConfirmed(Check: TDiscardWorker);
+begin
+  Create(Check.FRoot, Check.Targets);
+  FSnapshot := Check.FSnapshot;
+  FWriting := True;
+end;
+
+function UnobstructedPath(const Root, Path: string; Deleted: Boolean): Boolean;
+var
+  Name, Parent: string;
+begin
+  Result := False;
+  Name := IncludeTrailingPathDelimiter(Root) + Path;
+  if DirectoryExists(Name) or (Deleted and FileExists(Name, False)) then Exit;
+  // Restoring a deletion must never replace a new file or symlink in a parent directory.
+  while Length(Name) > Length(Root) do
+  begin
+    Parent := ExtractFileDir(Name);
+    if Parent = Root then Exit(True);
+    if (Name = Parent) or FileExists(Parent, False) then Exit;
+    Name := Parent;
+  end;
+end;
+
+function TDiscardWorker.MatchesTargets(const Data: string): Boolean;
+var
+  Expected: TStringList;
+  Item: TFileStatus;
+  Offset, Stop, I: SizeInt;
+  Path: string;
+  Code: Char;
+begin
+  Result := False;
+  Expected := TStringList.Create;
+  try
+    Expected.CaseSensitive := True;
+    Expected.Sorted := True;
+    for Item in FTargets do
+    begin
+      if not (Item.WorkTreeCode in ['M', 'D']) or (Item.Path = '') then Exit;
+      Expected.Add(Item.WorkTreeCode + Item.Path);
+    end;
+    // The raw prefix contains mode, object IDs, status, NUL, literal path, NUL.
+    Offset := 1;
+    while (Offset <= Length(Data)) and (Data[Offset] = ':') do
+    begin
+      if Copy(Data, Offset, 4) <> ':100' then Exit;
+      Stop := PosEx(#0, Data, Offset);
+      if Stop <= Offset then Exit;
+      Code := Data[Stop - 1];
+      Offset := Stop + 1;
+      Stop := PosEx(#0, Data, Offset);
+      if Stop <= Offset then Exit;
+      Path := Copy(Data, Offset, Stop - Offset);
+      I := Expected.IndexOf(Code + Path);
+      if (I < 0) or (Expected[I] <> Code + Path) then Exit;
+      Expected.Delete(I);
+      if not UnobstructedPath(FRoot, Path, Code = 'D') then Exit;
+      Offset := Stop + 1;
+    end;
+    Result := (Expected.Count = 0) and (Offset < Length(Data)) and (Data[Offset] = #0);
+  finally
+    Expected.Free;
+  end;
+end;
+
+procedure TDiscardWorker.Lookup;
+var
+  Args: TStringArray;
+  Data: string;
+  I, First: Integer;
+begin
+  if Length(FTargets) = 0 then raise EInOutError.Create('No files selected for discard.');
+  // Capture both exact paths and content before confirmation, including binary changes.
+  Args := ['--no-optional-locks', '--literal-pathspecs', 'diff', '--raw', '-z', '--patch',
+    '--binary', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
+    '--ignore-submodules=all', '--'];
+  First := Length(Args);
+  SetLength(Args, First + Length(FTargets));
+  for I := 0 to High(FTargets) do Args[First + I] := FTargets[I].Path;
+  if not RunGit(FRoot, Args, '', Data) then
+    raise EInOutError.Create('Could not check changes before discard. ' + Trim(Data));
+  if not MatchesTargets(Data) or (FWriting and ((FSnapshot = '') or (Data <> FSnapshot))) then
+    raise EInOutError.Create('Files changed or cannot be restored safely. Refresh and review the changes.');
+  if not FWriting then
+  begin
+    FSnapshot := Data;
+    Exit;
+  end;
+  Args := Concat(['--literal-pathspecs', 'restore', '--worktree', '--no-recurse-submodules',
+    '--'], Copy(Args, First, Length(FTargets)));
+  if not RunGit(FRoot, Args, '', Data) then
+    raise EInOutError.Create('Could not discard changes. ' + Trim(Data));
+end;
 
 constructor TStatusWorker.Create(const Root: string);
 begin

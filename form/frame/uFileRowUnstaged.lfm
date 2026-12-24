@@ -49,7 +49,7 @@ object LazGitFileRowUnstaged: TLazGitFileRowUnstaged
     Cursor = crHandPoint
     Flat = True
     Transparent = True
-    Hint = 'Reverse all changes'
+    Hint = 'Discard unstaged changes'
     ShowHint = True
   end
   object IndexButton: TSpeedButton

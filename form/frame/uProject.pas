@@ -53,6 +53,9 @@ type
     FRefreshPending: Boolean;
     FStatusWorker: TStatusWorker;
     FIndexWorker: TIndexWorker;
+    FDiscardWorker: TDiscardWorker;
+    procedure DiscardFiles(const Targets: TFileStatuses);
+    procedure CheckDiscard;
     procedure OpenFiles(const Targets: TFileStatuses);
     function StartIndex(Worker: TIndexWorker): Boolean;
     procedure ApplyTheme(Sender: TObject; Restore: Boolean);
@@ -101,6 +104,7 @@ begin
   MessageBox.Text := FProject.CommitMessage;
   StagedFiles.Configure(Project.Root, StagedHeading, @StartIndex, @OpenFiles);
   ChangedFiles.Configure(Project.Root, ChangedHeading, @StartIndex, @OpenFiles);
+  ChangedFiles.OnDiscard := @DiscardFiles;
   ApplyTheme(nil, False);
   GitSettings.AddHandlerAfterWrite(@ApplyTheme);
   AutoSize := True;
@@ -114,6 +118,11 @@ end;
 destructor TLazGitProjectFrame.Destroy;
 begin
   FreeAndNil(FCompletionTimer);
+  if Assigned(FDiscardWorker) then
+  begin
+    if FDiscardWorker.Writing then FDiscardWorker.WaitFor else FDiscardWorker.Terminate;
+    FDiscardWorker.Free;
+  end;
   if Assigned(BranchDropdownTimer) then BranchDropdownTimer.Enabled := False;
   if Assigned(FBranchesWorker) then FBranchesWorker.Terminate;
   FBranchesWorker.Free;
@@ -187,9 +196,57 @@ begin
     MessageDlg('Git', 'No selected files exist in the working tree.', mtInformation, [mbOK], 0);
 end;
 
+procedure TLazGitProjectFrame.DiscardFiles(const Targets: TFileStatuses);
+begin
+  if not Assigned(FProject) or not BranchHeading.Enabled or (Length(Targets) = 0) then Exit;
+  FDiscardWorker := TDiscardWorker.Create(FProject.Root, Targets);
+  BranchHeading.Enabled := False;
+  StagedFiles.Enabled := False;
+  ChangedFiles.Enabled := False;
+  FDiscardWorker.Start;
+  if not FCompletionTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaStarted);
+  FCompletionTimer.Enabled := True;
+end;
+
+procedure TLazGitProjectFrame.CheckDiscard;
+var
+  Error: string;
+  Write: TDiscardWorker;
+begin
+  if not FDiscardWorker.Finished then Exit;
+  if Assigned(FStatusWorker) and not FStatusWorker.Finished then Exit;
+  FreeAndNil(FStatusWorker);
+  FCompletionTimer.Enabled := False;
+  if Assigned(FOnActivity) then FOnActivity(gaFinished);
+  Error := FDiscardWorker.FailureMessage;
+  if Assigned(FProject) and not FDiscardWorker.Writing and AcceptWorkerResult(FDiscardWorker)
+    and FProject.ConfirmDiscard(FDiscardWorker.Targets) then
+  begin
+    Write := TDiscardWorker.CreateConfirmed(FDiscardWorker);
+    FDiscardWorker.Free;
+    FDiscardWorker := Write;
+    FDiscardWorker.Start;
+    if Assigned(FOnActivity) then FOnActivity(gaStarted);
+    FCompletionTimer.Enabled := True;
+    Exit;
+  end;
+  // A failed restore can still have updated some files.
+  if FDiscardWorker.Writing and Assigned(FProject) then
+  begin
+    CloseDiffPreview(FProject.Root, FDiscardWorker.Targets);
+    if Assigned(LazarusIDE) then LazarusIDE.DoCheckFilesOnDisk;
+  end;
+  FreeAndNil(FDiscardWorker);
+  BranchHeading.Enabled := True;
+  StagedFiles.Enabled := True;
+  ChangedFiles.Enabled := True;
+  RefreshFiles;
+  if Error <> '' then MessageDlg('Discard changes', Error, mtError, [mbOK], 0);
+end;
+
 function TLazGitProjectFrame.StartIndex(Worker: TIndexWorker): Boolean;
 begin
-  Result := Assigned(FProject) and not Assigned(FIndexWorker)
+  Result := Assigned(FProject) and not Assigned(FIndexWorker) and not Assigned(FDiscardWorker)
     and not Assigned(FBranchCheck) and not Assigned(FSwitchWorker);
   if not Result then Exit;
   FIndexWorker := Worker;
@@ -206,7 +263,7 @@ procedure TLazGitProjectFrame.RefreshFiles;
 begin
   if not Assigned(FProject) then Exit;
   // Coalesce clicks during a lookup or index write into one follow-up read.
-  FRefreshPending := Assigned(FStatusWorker) or Assigned(FIndexWorker)
+  FRefreshPending := Assigned(FStatusWorker) or Assigned(FIndexWorker) or Assigned(FDiscardWorker)
     or Assigned(FBranchCheck) or Assigned(FSwitchWorker);
   if FRefreshPending then Exit;
   FStatusWorker := TStatusWorker.Create(FProject.Root);
@@ -220,6 +277,11 @@ var
   Error: string;
   Completed: Boolean;
 begin
+  if Assigned(FDiscardWorker) then
+  begin
+    CheckDiscard;
+    Exit;
+  end;
   Error := '';
   if Assigned(FIndexWorker) then
   begin

@@ -38,3 +38,25 @@ git diff --cached --quiet
 [[ -f renamed ]]
 ../stage stage '-π 1.pas'
 [[ $(git -c core.quotePath=false diff --cached --name-status) == $'D\t-π 1.pas' ]]
+
+mkdir sub
+printf 'binary\0file' > sub/data
+git add sub/data
+rm sub/data
+echo staged > "$file"
+git add -- "$file"
+echo local >> "$file"
+tree=$(git write-tree)
+if ../stage stale "$file" sub/data 2>../error; then exit 1; fi
+grep -q 'Files changed' ../error
+[[ $(tail -n 1 -- "$file") == 'new edit' && ! -e sub/data ]]
+if ../stage discard "$file" untouched 2>../error; then exit 1; fi
+[[ $(cat untouched) == unrelated && $(tail -n 1 -- "$file") == 'new edit' ]]
+rmdir sub
+echo obstruction > sub
+if ../stage discard sub/data 2>../error; then exit 1; fi
+[[ $(cat sub) == obstruction ]]
+rm sub
+../stage discard "$file" sub/data
+[[ $(cat -- "$file") == staged && $(git write-tree) == "$tree" ]]
+cmp sub/data <(printf 'binary\0file')

@@ -5,7 +5,7 @@ unit uProjects;
 interface
 
 uses
-  Classes, ExtCtrls, uBranch, uBranches, uWorker;
+  Classes, ExtCtrls, uBranch, uBranches, uWorker, uStatus;
 
 type
   TGitActivity = (gaStarted, gaFinished);
@@ -15,10 +15,11 @@ type
   private
     FRoot, FMessage: string;
     FBranch: TBranchTracker;
-    function UnsavedFiles: string;
+    function UnsavedFiles(const Targets: TFileStatuses): string;
   public
     constructor Create(AOwner: TComponent; const ARoot: string); reintroduce;
     function ContainsFile(const FileName: string): Boolean;
+    function ConfirmDiscard(const Targets: TFileStatuses): Boolean;
     function ConfirmBranchSwitch(Check: TBranchCheckWorker; const Target: string): Boolean;
     property Root: string read FRoot;
     property Branch: TBranchTracker read FBranch;
@@ -84,9 +85,9 @@ begin
   Result := CompareFilenames(Directory, FRoot) = 0;
 end;
 
-function TLazGitProject.UnsavedFiles: string;
+function TLazGitProject.UnsavedFiles(const Targets: TFileStatuses): string;
 var
-  I: Integer;
+  I, J: Integer;
   Editor: TSourceEditorInterface;
   Path: string;
 begin
@@ -97,8 +98,47 @@ begin
     if not Assigned(Editor) or not Editor.Modified or not FilenameIsAbsolute(Editor.FileName) then Continue;
     Path := GetPhysicalFilename(Editor.FileName, pfeOriginal);
     if not ContainsFile(Path) then Continue;
-    Result := Result + LineEnding + ExtractRelativePath(IncludeTrailingPathDelimiter(FRoot), Path);
+    Path := ExtractRelativePath(IncludeTrailingPathDelimiter(FRoot), Path);
+    if Length(Targets) > 0 then
+    begin
+      J := 0;
+      while (J < Length(Targets)) and (CompareFilenames(Targets[J].Path, Path) <> 0) do Inc(J);
+      if J = Length(Targets) then Continue;
+    end;
+    Result := Result + LineEnding + Path;
   end;
+end;
+
+function TLazGitProject.ConfirmDiscard(const Targets: TFileStatuses): Boolean;
+var
+  Paths, Unsaved: string;
+  I: Integer;
+begin
+  Result := False;
+  if not Assigned(SourceEditorManagerIntf) or (Length(Targets) = 0) then Exit;
+  Unsaved := UnsavedFiles(Targets);
+  if Unsaved <> '' then
+  begin
+    MessageDlg('Cannot discard changes', 'These files have unsaved editor changes:' +
+      LineEnding + Unsaved, mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  Paths := '';
+  for I := 0 to High(Targets) do
+  begin
+    if I = 10 then
+    begin
+      Paths := Paths + LineEnding + Format('and %d more files', [Length(Targets) - I]);
+      Break;
+    end;
+    Paths := Paths + LineEnding + Targets[I].Path;
+  end;
+  Result := QuestionDlg('Discard changes', 'Discard unstaged changes in ' + FRoot + '?' +
+    LineEnding + Paths + LineEnding + LineEnding +
+    'Deleted files will be restored. Staged changes and untracked files will be kept.' +
+    LineEnding + 'This cannot be undone.', mtWarning,
+    [mrCancel, 'IsDefault', 'IsCancel', mrOK, 'Discard changes'], 0) = mrOK;
+  if Result then Result := UnsavedFiles(Targets) = '';
 end;
 
 function TLazGitProject.ConfirmBranchSwitch(Check: TBranchCheckWorker; const Target: string): Boolean;
@@ -120,7 +160,7 @@ begin
     Exit;
   end;
   if not Assigned(SourceEditorManagerIntf) then Exit;
-  Unsaved := UnsavedFiles;
+  Unsaved := UnsavedFiles(nil);
   if Unsaved <> '' then
   begin
     MessageDlg('Cannot switch branch', 'Save or discard unsaved changes before switching branches:' +

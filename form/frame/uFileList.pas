@@ -17,7 +17,7 @@ type
     FStaged: Boolean;
     FRoot: string;
     FOnIndex: TIndexAction;
-    FOnOpen: TOpenAction;
+    FOnOpen, FOnDiscard: TOpenAction;
     procedure RowSelected(Sender: TObject);
     procedure BindActions(Row: TLazGitFileRow);
     procedure ActionClick(Sender: TObject);
@@ -25,6 +25,7 @@ type
     function AddRow: TLazGitFileRow;
   public
     property Heading: TLazGitFileRow read FHeading;
+    property OnDiscard: TOpenAction read FOnDiscard write FOnDiscard;
     function StartIndex(Worker: TIndexWorker): Boolean;
     procedure Configure(const Root: string; AHeading: TLazGitFileRow;
       OnIndex: TIndexAction; OnOpen: TOpenAction);
@@ -35,7 +36,7 @@ type
 implementation
 
 uses
-  Controls, uSettings, uTheme, uFileRowStaged, uDiffPreview;
+  Controls, uSettings, uTheme, uFileRowStaged, uFileRowUnstaged, uDiffPreview;
 
 type
   TFileRowClass = class of TLazGitFileRow;
@@ -75,6 +76,8 @@ procedure TLazGitFileList.BindActions(Row: TLazGitFileRow);
 begin
   Row.IndexButton.OnClick := @ActionClick;
   Row.OpenButton.OnClick := @ActionClick;
+  if Row is TLazGitFileRowUnstaged then
+    TLazGitFileRowUnstaged(Row).ReverseButton.OnClick := @ActionClick;
 end;
 
 procedure TLazGitFileList.ApplyTheme;
@@ -91,9 +94,12 @@ var
   Clicked, Row: TLazGitFileRow;
   Targets: TFileStatuses;
   I, Count: Integer;
+  Discard: Boolean;
 begin
   if ControlCount <= 1 then Exit;
   Clicked := TControl(Sender).Parent as TLazGitFileRow;
+  Discard := (Clicked is TLazGitFileRowUnstaged) and
+    (Sender = TLazGitFileRowUnstaged(Clicked).ReverseButton);
   Targets := nil;
   SetLength(Targets, ControlCount - 1);
   Count := 0;
@@ -101,12 +107,14 @@ begin
   begin
     Row := Controls[I] as TLazGitFileRow;
     if (Clicked <> Heading) and (Row <> Clicked) and not Row.Selected then Continue;
+    if Discard and not TLazGitFileRowUnstaged(Row).ReverseButton.Enabled then Continue;
     Targets[Count] := Row.FileStatus;
     Inc(Count);
   end;
   SetLength(Targets, Count);
   if Count = 0 then Exit;
-  if (Sender = Clicked.OpenButton) and Assigned(FOnOpen) then FOnOpen(Targets)
+  if Discard and Assigned(FOnDiscard) then FOnDiscard(Targets)
+  else if (Sender = Clicked.OpenButton) and Assigned(FOnOpen) then FOnOpen(Targets)
   else if Sender = Clicked.IndexButton then
     if not StartIndex(TIndexWorker.Create(FRoot, Targets, FStaged)) then Exit;
 end;
@@ -146,6 +154,7 @@ var
   Item: TFileStatus;
   Row: TLazGitFileRow;
   Index: Integer;
+  CanDiscard: Boolean;
   Selection: TStringList;
 begin
   // Keep the heading at index zero and reuse rows between refreshes.
@@ -155,17 +164,20 @@ begin
   try
     SaveSelection(Selection);
     Index := 1;
+    CanDiscard := False;
     for Item in Files do
     begin
       if Heading.StatusCode(Item) = ' ' then Continue;
       if Index < ControlCount then Row := Controls[Index] as TLazGitFileRow
       else Row := AddRow;
       Row.SetFile(Item);
+      if Item.WorkTreeCode in ['M', 'D'] then CanDiscard := True;
       Row.Selected := Selection.IndexOf(Item.Path) >= 0;
       Inc(Index);
     end;
     while ControlCount > Index do Controls[ControlCount - 1].Free;
     Heading.SetCount(Index - 1);
+    if not FStaged then TLazGitFileRowUnstaged(Heading).ReverseButton.Enabled := CanDiscard;
     Visible := not FStaged or (Index > 1);
   finally
     Selection.Free;
