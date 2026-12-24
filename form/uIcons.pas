@@ -6,7 +6,7 @@ interface
 
 const
   IconFont = 'LazGitIcons';
-  // U+E001 through U+E009, encoded as UTF-8 for LCL captions.
+  // U+E001 through U+E00C, encoded as UTF-8 for LCL captions.
   IconProject = #$EE#$80#$81;
   IconBranch = #$EE#$80#$82;
   IconCommit = #$EE#$80#$83;
@@ -16,6 +16,9 @@ const
   IconDiscard = #$EE#$80#$87;
   IconRefresh = #$EE#$80#$88;
   IconOpen = #$EE#$80#$89;
+  IconHourglassStart = #$EE#$80#$8A;
+  IconHourglassHalf = #$EE#$80#$8B;
+  IconHourglassEnd = #$EE#$80#$8C;
 
 procedure RegisterGitIcons;
 function IconsAvailable: Boolean;
