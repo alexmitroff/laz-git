@@ -48,6 +48,7 @@ type
     FBranchCheck: TBranchCheckWorker;
     FSwitchWorker: TBranchSwitchWorker;
     FTargetBranch, FSourceBranch: string;
+    FOnActivity: TGitActivityEvent;
     FCompletionTimer: TTimer;
     FRefreshPending: Boolean;
     FStatusWorker: TStatusWorker;
@@ -66,6 +67,7 @@ type
     procedure BindProject(Project: TLazGitProject);
     procedure RefreshFiles;
     destructor Destroy; override;
+    property OnActivity: TGitActivityEvent read FOnActivity write FOnActivity;
   end;
 
 implementation
@@ -195,6 +197,8 @@ begin
   StagedFiles.Enabled := False;
   ChangedFiles.Enabled := False;
   FIndexWorker.Start;
+  // An index write can take over an active status refresh.
+  if not FCompletionTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaStarted);
   FCompletionTimer.Enabled := True;
 end;
 
@@ -207,6 +211,7 @@ begin
   if FRefreshPending then Exit;
   FStatusWorker := TStatusWorker.Create(FProject.Root);
   FStatusWorker.Start;
+  if Assigned(FOnActivity) then FOnActivity(gaStarted);
   FCompletionTimer.Enabled := True;
 end;
 
@@ -245,6 +250,7 @@ begin
       DiffIndexFinished(TIndexWorker(FStatusWorker));
   finally
     FreeAndNil(FStatusWorker);
+    if Assigned(FOnActivity) then FOnActivity(gaFinished);
   end;
   if FRefreshPending then RefreshFiles;
   if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
@@ -347,6 +353,7 @@ begin
   StagedFiles.Enabled := False;
   ChangedFiles.Enabled := False;
   FBranchCheck.Start;
+  if Assigned(FOnActivity) then FOnActivity(gaStarted);
   BranchDropdownTimer.Enabled := True;
 end;
 
@@ -355,18 +362,21 @@ var
   Error: string;
   Switched: Boolean;
 begin
+  if (Assigned(FBranchCheck) and not FBranchCheck.Finished) or
+    (Assigned(FSwitchWorker) and not FSwitchWorker.Finished) then Exit;
+  // Stop before modal warnings enter a nested event loop.
+  BranchDropdownTimer.Enabled := False;
+  if Assigned(FOnActivity) then FOnActivity(gaFinished);
   Error := '';
   if Assigned(FBranchCheck) then
   begin
-    if not FBranchCheck.Finished then Exit;
-    // Modal warnings run a nested event loop. Keep index actions locked throughout.
-    BranchDropdownTimer.Enabled := False;
     try
       if Assigned(FProject) and FProject.ConfirmBranchSwitch(FBranchCheck, FTargetBranch) then
       begin
         if Assigned(FStatusWorker) then FStatusWorker.Terminate;
         FSwitchWorker := TBranchSwitchWorker.Create(FProject.Root, FTargetBranch, FSourceBranch);
         FSwitchWorker.Start;
+        if Assigned(FOnActivity) then FOnActivity(gaStarted);
         BranchDropdownTimer.Enabled := True;
         Exit;
       end;
@@ -376,8 +386,6 @@ begin
   end
   else
   begin
-    if not FSwitchWorker.Finished then Exit;
-    BranchDropdownTimer.Enabled := False;
     if not AcceptWorkerResult(FSwitchWorker) then Error := FSwitchWorker.FailureMessage;
     Switched := FSwitchWorker.Switched;
     FreeAndNil(FSwitchWorker);

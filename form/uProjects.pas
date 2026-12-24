@@ -8,6 +8,9 @@ uses
   Classes, ExtCtrls, uBranch, uBranches, uWorker;
 
 type
+  TGitActivity = (gaStarted, gaFinished);
+  TGitActivityEvent = procedure(Activity: TGitActivity) of object;
+
   TLazGitProject = class(TComponent)
   private
     FRoot, FMessage: string;
@@ -35,6 +38,8 @@ type
     FTimer: TTimer;
     FWorker: TRootWorker;
     FOnProjectAdded: TNotifyEvent;
+    FOnActivity: TGitActivityEvent;
+    procedure SetOnActivity(Handler: TGitActivityEvent);
     procedure EditorOpened(Sender: TObject);
     procedure CheckResult(Sender: TObject);
     function GetProject(Index: Integer): TLazGitProject;
@@ -46,6 +51,7 @@ type
     property Count: Integer read GetCount;
     property Projects[Index: Integer]: TLazGitProject read GetProject; default;
     property OnProjectAdded: TNotifyEvent read FOnProjectAdded write FOnProjectAdded;
+    property OnActivity: TGitActivityEvent read FOnActivity write SetOnActivity;
   end;
 
 implementation
@@ -159,11 +165,20 @@ destructor TLazGitProjects.Destroy;
 begin
   if Assigned(SourceEditorManagerIntf) then
     SourceEditorManagerIntf.UnregisterChangeEvent(semEditorCreate, @EditorOpened);
+  if Assigned(FTimer) then SetOnActivity(nil);
   FreeAndNil(FTimer);
   FWorker.Free;
   FPending.Free;
   FRoots.Free;
   inherited Destroy;
+end;
+
+procedure TLazGitProjects.SetOnActivity(Handler: TGitActivityEvent);
+begin
+  // The Git window can open or close while editor discovery is running.
+  if FTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaFinished);
+  FOnActivity := Handler;
+  if FTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaStarted);
 end;
 
 procedure TLazGitProjects.EditorOpened(Sender: TObject);
@@ -174,6 +189,7 @@ begin
   Directory := ExtractFileDir(TSourceEditorInterface(Sender).FileName);
   if (Directory = '') or (FPending.IndexOf(Directory) >= 0) then Exit;
   FPending.Add(Directory);
+  if not FTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaStarted);
   FTimer.Enabled := True;
 end;
 
@@ -220,7 +236,11 @@ begin
     end;
   end;
   FTimer.Enabled := FPending.Count > 0;
-  if not FTimer.Enabled then Exit;
+  if not FTimer.Enabled then
+  begin
+    if Assigned(FOnActivity) then FOnActivity(gaFinished);
+    Exit;
+  end;
   FWorker := TRootWorker.Create(True);
   FWorker.FDirectory := FPending[0];
   FWorker.Start;

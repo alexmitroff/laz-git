@@ -11,11 +11,19 @@ object LazGitChangesFrame: TLazGitChangesFrame
     ParentBackground = False
     ParentColor = True
     object Heading: TLabel
-      Align = alClient
+      Align = alLeft
       Caption = 'Changes'
       Font.Style = [fsBold]
       Layout = tlCenter
       ParentFont = False
+    end
+    object Spinner: TLabel
+      Left = 80
+      Align = alClient
+      BorderSpacing.Left = 6
+      Caption = '…'
+      Layout = tlCenter
+      Visible = False
     end
     object RefreshButton: TSpeedButton
       Left = 320
@@ -30,5 +38,10 @@ object LazGitChangesFrame: TLazGitChangesFrame
       Transparent = True
       OnClick = RefreshButtonClick
     end
+  end
+  object SpinnerTimer: TTimer
+    Enabled = False
+    Interval = 250
+    OnTimer = AnimateSpinner
   end
 end
