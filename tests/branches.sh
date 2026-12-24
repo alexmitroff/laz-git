@@ -72,9 +72,17 @@ if git show-ref --verify -q refs/heads/remote-only; then exit 1; fi
 printf 'local\n' > tracked
 if "$tmp/branchswitch" rejected with-files 2> ../error; then exit 1; fi
 grep -q 'overwritten' ../error
+if grep -q 'Branch changed despite error' ../error; then exit 1; fi
 [[ $(git branch --show-current) == work && $(cat tracked) == local ]]
 if git show-ref --verify -q refs/heads/rejected; then exit 1; fi
 rm tracked
+printf '#!/bin/sh\necho hook-failed >&2\nexit 1\n' > .git/hooks/post-checkout
+chmod +x .git/hooks/post-checkout
+if "$tmp/branchswitch" alpha 2> ../error; then exit 1; fi
+grep -q 'hook-failed' ../error
+grep -q 'Branch changed despite error' ../error
+[[ $(git branch --show-current) == alpha ]]
+rm .git/hooks/post-checkout
 "$tmp/branchswitch" with-files
 [[ $(git branch --show-current) == with-files ]]
 git tag -d with-files > /dev/null

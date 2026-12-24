@@ -46,10 +46,12 @@ type
   TBranchSwitchWorker = class(TGitWorker)
   private
     FRoot, FTarget, FSource: string;
+    FSwitched: Boolean;
   protected
     procedure Lookup; override;
   public
     constructor Create(const Root, Target, Source: string);
+    property Switched: Boolean read FSwitched;
   end;
 
 implementation
@@ -149,14 +151,18 @@ end;
 procedure TBranchSwitchWorker.Lookup;
 var
   Args: TStringArray;
-  Output: string;
+  Output, Head: string;
 begin
   // A local branch may have disappeared since the menu opened. Never guess a remote.
   Args := ['switch', '--no-guess', '--no-overwrite-ignore', '--no-recurse-submodules'];
   if FSource = '' then Args := Concat(Args, ['--', FTarget])
   else Args := Concat(Args, ['-c', FTarget, '--', 'refs/heads/' + FSource]);
-  if not RunGit(FRoot, Args, '', Output) then
+  FSwitched := RunGit(FRoot, Args, '', Output);
+  if not FSwitched then
   begin
+    // A post-checkout hook can fail after Git has already changed branches.
+    FSwitched := RunGit(FRoot, ['symbolic-ref', '--quiet', 'HEAD'], '', Head)
+      and (Head = 'refs/heads/' + FTarget + #10);
     if Trim(Output) = '' then Output := 'Could not switch to "' + FTarget + '".';
     raise EInOutError.Create(Trim(Output));
   end;

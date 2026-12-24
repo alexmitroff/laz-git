@@ -72,7 +72,7 @@ implementation
 
 uses
   Controls, Dialogs, LazUTF8, LazIDEIntf, uIcons, uSettings, uTheme, uWorkerResult,
-  uDiffPreview, uNewBranch;
+  uDiffPreview, uEditor, uNewBranch;
 
 {$R *.lfm}
 
@@ -353,6 +353,7 @@ end;
 procedure TLazGitProjectFrame.CheckSwitch;
 var
   Error: string;
+  Switched: Boolean;
 begin
   Error := '';
   if Assigned(FBranchCheck) then
@@ -378,9 +379,15 @@ begin
     if not FSwitchWorker.Finished then Exit;
     BranchDropdownTimer.Enabled := False;
     if not AcceptWorkerResult(FSwitchWorker) then Error := FSwitchWorker.FailureMessage;
+    Switched := FSwitchWorker.Switched;
     FreeAndNil(FSwitchWorker);
-    // A post-checkout hook can fail after Git has already changed branches.
     if Assigned(FProject) then FProject.Branch.UpdateDirectory(FProject.Root, True);
+    if Switched and Assigned(FProject) then
+    begin
+      CloseDiffPreview(FProject.Root);
+      if Assigned(LazarusIDE) then LazarusIDE.DoCheckFilesOnDisk;
+      RefreshBranchEditors(FProject);
+    end;
     FRefreshPending := True;
   end;
   BranchHeading.Enabled := True;

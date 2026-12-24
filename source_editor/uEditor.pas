@@ -6,7 +6,7 @@ unit uEditor;
 interface
 
 uses
-  Classes, ExtCtrls, SrcEditorIntf, uBlame, uOverlay, uBranch;
+  Classes, ExtCtrls, SrcEditorIntf, uBlame, uOverlay, uBranch, uProjects;
 
 type
   TPartialBlameCache = record
@@ -44,10 +44,12 @@ type
     property Annotation: string read GetAnnotation;
   end;
 
+procedure RefreshBranchEditors(Project: TLazGitProject);
+
 implementation
 
 uses
-  SysUtils, Math, SynEdit, ComCtrls, uGutter, uWorkerResult;
+  SysUtils, Math, SynEdit, ComCtrls, LazFileUtils, uGutter, uWorkerResult;
 
 function TPartialBlameCache.Covers(First, Last: Integer): Boolean;
 begin
@@ -140,22 +142,52 @@ begin
   EditorChanged(nil);
 end;
 
+function WindowBranch(Window: TSourceEditorWindowInterface): TLazGitBranch;
+var
+  Bar: TComponent;
+begin
+  Bar := Window.FindComponent('StatusBar');
+  if not (Bar is TStatusBar) then Exit(nil);
+  Result := TLazGitBranch(Bar.FindComponent('LazGitBranchLabel'));
+  if Result = nil then
+  begin
+    Result := TLazGitBranch.Create(Bar);
+    Result.Name := 'LazGitBranchLabel';
+  end;
+end;
+
+procedure RefreshBranchEditors(Project: TLazGitProject);
+var
+  I: Integer;
+  Window: TSourceEditorWindowInterface;
+  Editor: TSourceEditorInterface;
+  Branch: TLazGitBranch;
+begin
+  if not Assigned(SourceEditorManagerIntf) then Exit;
+  // Hidden tabs are refreshed on activation. Avoid starting a worker for every open file.
+  for I := 0 to SourceEditorManagerIntf.SourceWindowCount - 1 do
+  begin
+    Window := SourceEditorManagerIntf.SourceWindows[I];
+    Editor := Window.ActiveEditor;
+    if not Assigned(Editor) or not FilenameIsAbsolute(Editor.FileName) then Continue;
+    if not Project.ContainsFile(GetPhysicalFilename(Editor.FileName, pfeOriginal)) then Continue;
+    Branch := WindowBranch(Window);
+    // The active branch tracker also invalidates blame when the bytes did not change.
+    if Assigned(Branch) then Branch.UpdateBranch(Editor.FileName, True);
+    if Editor.EditorControl is TCustomSynEdit then
+      TLazGitGutter.Schedule(TCustomSynEdit(Editor.EditorControl), Editor.FileName);
+  end;
+end;
+
 procedure TLazGitEditor.RefreshBranch(Sender: TObject);
 var
   Window: TSourceEditorWindowInterface;
-  Bar: TComponent;
   Branch: TLazGitBranch;
 begin
   Window := SourceEditorManagerIntf.ActiveSourceWindow;
   if (Window = nil) or (Window.ActiveEditor = nil) then Exit;
-  Bar := Window.FindComponent('StatusBar');
-  if not (Bar is TStatusBar) then Exit;
-  Branch := TLazGitBranch(Bar.FindComponent('LazGitBranchLabel'));
-  if Branch = nil then
-  begin
-    Branch := TLazGitBranch.Create(Bar);
-    Branch.Name := 'LazGitBranchLabel';
-  end;
+  Branch := WindowBranch(Window);
+  if Branch = nil then Exit;
   if Branch <> FBranch then
   begin
     if Assigned(FBranch) then

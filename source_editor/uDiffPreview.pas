@@ -69,6 +69,7 @@ type
 procedure PreviewFile(Source: TLazGitFileList; const Root: string; const Item: TFileStatus;
   Staged, Selected: Boolean);
 procedure DiffIndexFinished(Worker: TIndexWorker);
+procedure CloseDiffPreview(const Root: string);
 
 implementation
 
@@ -122,6 +123,14 @@ begin
     View := TLazGitDiffPreview(Component);
     Exit(Editor);
   end;
+end;
+
+procedure CloseDiffPreview(const Root: string);
+var
+  View: TLazGitDiffPreview;
+begin
+  if (FindTab(View) = nil) or (View.FRequest.Root <> Root) then Exit;
+  View.Dismiss(nil);
 end;
 
 function CreateTab: TSourceEditorInterface;

@@ -15,6 +15,7 @@ type
     function UnsavedFiles: string;
   public
     constructor Create(AOwner: TComponent; const ARoot: string); reintroduce;
+    function ContainsFile(const FileName: string): Boolean;
     function ConfirmBranchSwitch(Check: TBranchCheckWorker; const Target: string): Boolean;
     property Root: string read FRoot;
     property Branch: TBranchTracker read FBranch;
@@ -60,11 +61,28 @@ begin
   FBranch.UpdateDirectory(FRoot, False);
 end;
 
+function TLazGitProject.ContainsFile(const FileName: string): Boolean;
+var
+  Directory, Marker: string;
+begin
+  Result := False;
+  if not FileIsInPath(FileName, FRoot) then Exit;
+  // Nested repositories and linked worktrees own their own editor buffers.
+  Directory := ExtractFileDir(FileName);
+  while FileIsInPath(Directory, FRoot) do
+  begin
+    Marker := IncludeTrailingPathDelimiter(Directory) + '.git';
+    if DirectoryExists(Marker) or FileExists(Marker) then Exit;
+    Directory := ExtractFileDir(Directory);
+  end;
+  Result := CompareFilenames(Directory, FRoot) = 0;
+end;
+
 function TLazGitProject.UnsavedFiles: string;
 var
   I: Integer;
   Editor: TSourceEditorInterface;
-  Path, Directory, Marker: string;
+  Path: string;
 begin
   Result := '';
   for I := 0 to SourceEditorManagerIntf.SourceEditorCount - 1 do
@@ -72,16 +90,7 @@ begin
     Editor := SourceEditorManagerIntf.SourceEditors[I];
     if not Assigned(Editor) or not Editor.Modified or not FilenameIsAbsolute(Editor.FileName) then Continue;
     Path := GetPhysicalFilename(Editor.FileName, pfeOriginal);
-    if not FileIsInPath(Path, FRoot) then Continue;
-    // Nested repositories and linked worktrees own their own editor buffers.
-    Directory := ExtractFileDir(Path);
-    while FileIsInPath(Directory, FRoot) do
-    begin
-      Marker := IncludeTrailingPathDelimiter(Directory) + '.git';
-      if DirectoryExists(Marker) or FileExists(Marker) then Break;
-      Directory := ExtractFileDir(Directory);
-    end;
-    if CompareFilenames(Directory, FRoot) <> 0 then Continue;
+    if not ContainsFile(Path) then Continue;
     Result := Result + LineEnding + ExtractRelativePath(IncludeTrailingPathDelimiter(FRoot), Path);
   end;
 end;

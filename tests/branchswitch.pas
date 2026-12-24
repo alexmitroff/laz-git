@@ -12,7 +12,12 @@ begin
   try
     Worker.Start;
     Worker.WaitFor;
-    if Assigned(Worker.FatalException) then raise Exception.Create(Worker.FailureMessage);
+    if Assigned(Worker.FatalException) then
+    begin
+      if Worker.Switched then WriteLn(StdErr, 'Branch changed despite error');
+      raise Exception.Create(Worker.FailureMessage);
+    end;
+    Assert(Worker.Switched);
   finally
     Worker.Free;
   end;
