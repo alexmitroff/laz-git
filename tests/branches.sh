@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fpc -Cr -Co -Ci -vwnh -Sew -Sa -Fucore -Fuintegration -FU"$tmp" -FE"$tmp" tests/branches.pas
+mkdir "$tmp/repo"
+cd "$tmp/repo"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+check() {
+  local current=$1 default=$2
+  shift 2
+  "$tmp/branches" > "$tmp/actual"
+  printf '%s\n' "current=$current" "default=$default" "$@" | diff -u - "$tmp/actual"
+}
+
+git init -q -b work
+check '' ''
+git -c user.name=test -c user.email=test@example.com commit -qm base --allow-empty
+git branch alpha
+git branch feature/π
+check work alpha alpha feature/π work
+git branch master
+check work master alpha feature/π master work
+git branch main
+git tag main
+check work main alpha feature/π main master work
+
+# Only prefer origin/HEAD when its target also exists locally.
+git update-ref refs/remotes/origin/remote-only HEAD
+git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/remote-only
+check work main alpha feature/π main master work
+git update-ref refs/remotes/origin/feature/π HEAD
+git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/feature/π
+check work feature/π alpha feature/π main master work
+git switch -q --detach
+check '' feature/π alpha feature/π main master work
+
+# A failed Git command must not look like an empty repository.
+cd "$tmp"
+if ./branches > actual 2> error; then exit 1; fi
+grep -q 'Cannot list local branches' error

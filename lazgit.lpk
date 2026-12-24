@@ -49,6 +49,10 @@
         <UnitName Value="uStatus"/>
       </Item>
       <Item>
+        <Filename Value="core/uBranches.pas"/>
+        <UnitName Value="uBranches"/>
+      </Item>
+      <Item>
         <Filename Value="form/frame/uFileRow.pas"/>
         <UnitName Value="uFileRow"/>
       </Item>

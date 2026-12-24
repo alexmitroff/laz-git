@@ -1,0 +1,79 @@
+unit uBranches;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  SysUtils, uWorker;
+
+type
+  TBranchesWorker = class(TGitWorker)
+  private
+    FRoot, FCurrentBranch, FDefaultBranch: string;
+    FBranches: TStringArray;
+  protected
+    procedure Lookup; override;
+  public
+    constructor Create(const Root: string);
+    property Branches: TStringArray read FBranches;
+    property CurrentBranch: string read FCurrentBranch;
+    property DefaultBranch: string read FDefaultBranch;
+  end;
+
+implementation
+
+uses
+  StrUtils;
+
+constructor TBranchesWorker.Create(const Root: string);
+begin
+  inherited Create(True);
+  FRoot := Root;
+end;
+
+procedure TBranchesWorker.Lookup;
+const
+  Heads = 'refs/heads/';
+  Origin = 'refs/remotes/origin/';
+var
+  Output, Line, Ref, Target, Preferred: string;
+  Count, Separator: SizeInt;
+begin
+  // Full refs keep branch names unambiguous even when a tag has the same name.
+  if not RunGit(FRoot, ['for-each-ref', '--sort=refname', '--format=%(HEAD)%(refname)%09%(symref)',
+    Heads, Origin + 'HEAD'], '', Output) then
+    raise EInOutError.Create('Cannot list local branches: ' + Trim(Output));
+
+  Count := 0;
+  Preferred := '';
+  // Git ref names cannot contain tabs or line breaks.
+  for Line in Output.Split([#10], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    if Terminated then Exit;
+    Separator := Pos(#9, Line);
+    if (Separator < 3) or not (Line[1] in [' ', '*']) then
+      raise EConvertError.Create('Invalid Git branch record');
+    Ref := Copy(Line, 2, Separator - 2);
+    if Ref = Origin + 'HEAD' then
+    begin
+      Target := Copy(Line, Separator + 1, MaxInt);
+      if Target.StartsWith(Origin) then Preferred := Copy(Target, Length(Origin) + 1, MaxInt);
+    end
+    else if Ref.StartsWith(Heads) then
+    begin
+      if Count = Length(FBranches) then SetLength(FBranches, Count * 2 + 16);
+      FBranches[Count] := Copy(Ref, Length(Heads) + 1, MaxInt);
+      if Line[1] = '*' then FCurrentBranch := FBranches[Count];
+      Inc(Count);
+    end;
+  end;
+  SetLength(FBranches, Count);
+  if Count = 0 then Exit;
+  if IndexStr(Preferred, FBranches) >= 0 then FDefaultBranch := Preferred
+  else if IndexStr('main', FBranches) >= 0 then FDefaultBranch := 'main'
+  else if IndexStr('master', FBranches) >= 0 then FDefaultBranch := 'master'
+  else FDefaultBranch := FBranches[0];
+end;
+
+end.
