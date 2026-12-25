@@ -49,6 +49,10 @@
         <UnitName Value="uStatus"/>
       </Item>
       <Item>
+        <Filename Value="source_editor/uCommitEditor.pas"/>
+        <UnitName Value="uCommitEditor"/>
+      </Item>
+      <Item>
         <Filename Value="core/uBranches.pas"/>
         <UnitName Value="uBranches"/>
       </Item>

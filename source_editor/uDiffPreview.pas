@@ -75,7 +75,7 @@ implementation
 
 uses
   SysUtils, Math, Graphics, LCLType, SrcEditorIntf, EditorSyntaxHighlighterDef,
-  SynEditHighlighter, SynEditMarkup, LazIDEIntf, ProjectIntf, Dialogs, uSettings,
+  SynEditHighlighter, SynEditMarkup, LazIDEIntf, uEditor, Dialogs, uSettings,
   SynGutterLineNumber, SynGutterLineOverview, uDiff, uGutter, uTheme, uWorkerResult, uLineIndex;
 
 {$R *.lfm}
@@ -139,30 +139,6 @@ begin
         View.Dismiss(nil);
         Exit;
       end;
-end;
-
-function CreateTab: TSourceEditorInterface;
-var
-  TabName: string;
-  ProjectFile: TLazProjectFile;
-  Descriptor: TProjectFileDescriptor;
-begin
-  Result := nil;
-  if not Assigned(ProjectFileDescriptors) then Exit;
-  Descriptor := FileDescriptorText;
-  if not Assigned(Descriptor) then Exit;
-  // A relative name creates a virtual buffer. Only the frame holds diff text.
-  TabName := LazarusIDE.CreateNewUniqueFilename('Git Diff', '', nil, [], True);
-  if (TabName = '') or Assigned(SourceEditorManagerIntf.SourceEditorIntfWithFilename(TabName)) then Exit;
-  if LazarusIDE.DoNewEditorFile(Descriptor, TabName, '',
-    [nfIsNotPartOfProject, nfOpenInEditor]) <> mrOK then Exit;
-  Result := SourceEditorManagerIntf.SourceEditorIntfWithFilename(TabName);
-  if not Assigned(Result) or (Result.FileName <> TabName) then Exit(nil);
-  // Lazarus marks both objects modified when it creates an empty virtual file.
-  Result.ReadOnly := True;
-  Result.Modified := False;
-  ProjectFile := Result.GetProjectFile;
-  if Assigned(ProjectFile) then ProjectFile.ClearModifieds;
 end;
 
 constructor TLazGitDiffPreview.Create(AOwner: TComponent);
@@ -599,7 +575,7 @@ var
   Window: TSourceEditorWindowInterface;
 begin
   Result := False;
-  if Editor = nil then Editor := CreateTab;
+  if Editor = nil then Editor := CreateVirtualTab('Git Diff');
   if Editor = nil then Exit;
   Window := SourceEditorManagerIntf.SourceWindowWithEditor(Editor);
   if Window = nil then Exit;

@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, ExtCtrls, StdCtrls, Buttons, Menus, uMessage, uProjects, uStatus,
-  uFileList, uFileRowStaged, uFileRowUnstaged, uBranches;
+  uFileList, uFileRowStaged, uFileRowUnstaged, uBranches, uCommitEditor;
 
 type
   TLazGitProjectFrame = class(TFrame)
@@ -57,6 +57,10 @@ type
     FIndexWorker: TIndexWorker;
     FDiscardWorker: TDiscardWorker;
     FUndoCheck: TUndoCheckWorker;
+    FTemplateWorker: TCommitTemplateWorker;
+    FCommitEditor: TLazGitCommitEditor;
+    procedure CheckTemplate;
+    procedure CommitEditorClosed(Sender: TObject);
     procedure CheckUndo;
     procedure DiscardFiles(const Targets: TFileStatuses);
     procedure CheckDiscard;
@@ -125,6 +129,9 @@ end;
 destructor TLazGitProjectFrame.Destroy;
 begin
   FreeAndNil(FCompletionTimer);
+  FreeAndNil(FCommitEditor);
+  if Assigned(FTemplateWorker) then FTemplateWorker.Terminate;
+  FTemplateWorker.Free;
   if Assigned(FUndoCheck) then FUndoCheck.Terminate;
   FUndoCheck.Free;
   if Assigned(FDiscardWorker) then
@@ -259,7 +266,8 @@ end;
 
 function TLazGitProjectFrame.StartIndex(Worker: TIndexWorker): Boolean;
 begin
-  Result := Assigned(FProject) and not Assigned(FIndexWorker) and not Assigned(FDiscardWorker)
+  Result := Assigned(FProject) and not Assigned(FTemplateWorker)
+    and not Assigned(FIndexWorker) and not Assigned(FDiscardWorker)
     and not Assigned(FBranchCheck) and not Assigned(FSwitchWorker) and not Assigned(FUndoCheck);
   if not Result then Exit;
   FIndexWorker := Worker;
@@ -274,7 +282,8 @@ procedure TLazGitProjectFrame.RefreshFiles;
 begin
   if not Assigned(FProject) then Exit;
   // Coalesce clicks during a lookup or index write into one follow-up read.
-  FRefreshPending := Assigned(FStatusWorker) or Assigned(FIndexWorker) or Assigned(FDiscardWorker)
+  FRefreshPending := Assigned(FStatusWorker) or Assigned(FTemplateWorker)
+    or Assigned(FIndexWorker) or Assigned(FDiscardWorker)
     or Assigned(FBranchCheck) or Assigned(FSwitchWorker) or Assigned(FUndoCheck);
   if FRefreshPending then Exit;
   FStatusWorker := TStatusWorker.Create(FProject.Root);
@@ -288,6 +297,11 @@ var
   Error: string;
   Completed: Boolean;
 begin
+  if Assigned(FTemplateWorker) then
+  begin
+    CheckTemplate;
+    Exit;
+  end;
   if Assigned(FUndoCheck) then
   begin
     CheckUndo;
@@ -494,8 +508,8 @@ var
 begin
   Ready := Assigned(FProject) and BranchHeading.Enabled
     and (FProject.Branch.Caption <> UnknownBranch);
-  BranchMenuCommitMenuUndoLastCommit.Enabled := Ready;
-  CommitButton.Enabled := Ready and (StagedFiles.ControlCount > 1) and (Trim(MessageBox.Text) <> '');
+  BranchMenuCommitMenuUndoLastCommit.Enabled := Ready and not Assigned(FCommitEditor);
+  CommitButton.Enabled := Ready and ((StagedFiles.ControlCount > 1) or Assigned(FCommitEditor));
 end;
 
 procedure TLazGitProjectFrame.UndoLastCommitClick(Sender: TObject);
@@ -551,8 +565,75 @@ var
   Worker: TCommitWorker;
 begin
   if not Assigned(FProject) or not CommitButton.Enabled then Exit;
+  if Assigned(FCommitEditor) then
+  begin
+    FCommitEditor.Activate;
+    Exit;
+  end;
+  if Trim(MessageBox.Text) = '' then
+  begin
+    FTemplateWorker := TCommitTemplateWorker.Create(FProject.Root, FProject.Branch.Caption);
+    SetActionsEnabled(False);
+    FTemplateWorker.Start;
+    if not FCompletionTimer.Enabled and Assigned(FOnActivity) then FOnActivity(gaStarted);
+    FCompletionTimer.Enabled := True;
+    Exit;
+  end;
   Worker := TCommitWorker.Create(FProject.Root, FProject.Branch.Caption, MessageBox.Text);
   if not StartIndex(Worker) then Worker.Free;
+end;
+
+procedure TLazGitProjectFrame.CheckTemplate;
+var
+  Error: string;
+begin
+  if not FTemplateWorker.Finished then Exit;
+  if Assigned(FStatusWorker) and not FStatusWorker.Finished then Exit;
+  if Assigned(FStatusWorker) then FRefreshPending := True;
+  FreeAndNil(FStatusWorker);
+  FCompletionTimer.Enabled := False;
+  if Assigned(FOnActivity) then FOnActivity(gaFinished);
+  Error := FTemplateWorker.FailureMessage;
+  try
+    if Assigned(FProject) and AcceptWorkerResult(FTemplateWorker) and (Trim(MessageBox.Text) = '') then
+    begin
+      FCommitEditor := TLazGitCommitEditor.Create(Self);
+      if FCommitEditor.Open(FTemplateWorker, @CommitEditorClosed) then MessageBox.ReadOnly := True
+      else
+      begin
+        FreeAndNil(FCommitEditor);
+        Error := 'Could not open the commit message tab.';
+      end;
+    end;
+  finally
+    FreeAndNil(FTemplateWorker);
+    SetActionsEnabled(True);
+  end;
+  if FRefreshPending or (Error <> '') then RefreshFiles;
+  if Error <> '' then MessageDlg('Git', Error, mtError, [mbOK], 0);
+end;
+
+procedure TLazGitProjectFrame.CommitEditorClosed(Sender: TObject);
+var
+  Worker: TCommitWorker;
+begin
+  if Sender <> FCommitEditor then Exit;
+  try
+    if not Assigned(FProject) or (Trim(FCommitEditor.MessageText) = '') then Exit;
+    MessageBox.Text := FCommitEditor.MessageText;
+    if FCommitEditor.Snapshot = '' then Exit;
+    Worker := TCommitWorker.Create(FProject.Root, FCommitEditor.Branch, MessageBox.Text,
+      FCommitEditor.Snapshot);
+    if not StartIndex(Worker) then
+    begin
+      Worker.Free;
+      MessageDlg('Git', 'Repository busy. Your message was kept as a draft.', mtInformation, [mbOK], 0);
+    end;
+  finally
+    FreeAndNil(FCommitEditor);
+    MessageBox.ReadOnly := False;
+    UpdateCommitButton;
+  end;
 end;
 
 procedure TLazGitProjectFrame.CommitFinished(Worker: TIndexWorker);

@@ -36,6 +36,7 @@ type
   protected
     FRoot: string;
     function OnBranch(const Branch: string): Boolean;
+    function StagedSnapshot: string;
     procedure CheckUndoState(const Branch: string);
     procedure ReadStatus(const UntrackedOption: string);
     procedure Lookup; override;
@@ -69,13 +70,25 @@ type
     property IndexUpdated: Boolean read FIndexUpdated;
   end;
 
+  TCommitTemplateWorker = class(TStatusWorker)
+  private
+    FBranch, FSnapshot, FTemplate: string;
+  protected
+    procedure Lookup; override;
+  public
+    constructor Create(const Root, Branch: string);
+    property Branch: string read FBranch;
+    property Snapshot: string read FSnapshot;
+    property Template: string read FTemplate;
+  end;
+
   TCommitWorker = class(TIndexWorker)
   private
-    FBranch, FMessage: string;
+    FBranch, FMessage, FSnapshot: string;
   protected
     function WriteIndex(out Output: string): Boolean; override;
   public
-    constructor Create(const Root, Branch, MessageText: string);
+    constructor Create(const Root, Branch, MessageText: string; const Snapshot: string = '');
     property MessageText: string read FMessage;
   end;
 
@@ -345,12 +358,47 @@ begin
     inherited Lookup;
 end;
 
-constructor TCommitWorker.Create(const Root, Branch, MessageText: string);
+function TStatusWorker.StagedSnapshot: string;
+var
+  Head, Changes: string;
+begin
+  // An unborn branch has no HEAD. Raw diff records include modes and full blob IDs.
+  if not RunGit(FRoot, ['rev-parse', '--verify', '--quiet', 'HEAD'], '', Head) then Head := '';
+  if not RunGit(FRoot, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames',
+    '--no-ext-diff', '-z', '--'], '', Changes) then
+    raise EInOutError.Create('Cannot read staged changes. ' + Trim(Changes));
+  if Changes = '' then raise EInOutError.Create('No staged changes to commit.');
+  Result := Head + #0 + Changes;
+end;
+
+constructor TCommitTemplateWorker.Create(const Root, Branch: string);
+begin
+  inherited Create(Root);
+  FBranch := Branch;
+end;
+
+procedure TCommitTemplateWorker.Lookup;
+var
+  Data: string;
+begin
+  if not OnBranch(FBranch) then raise EInOutError.Create('Refresh the current branch before committing.');
+  FSnapshot := StagedSnapshot;
+  if not RunGit(FRoot, ['--no-optional-locks', '-c', 'color.ui=false', 'status', '--long'], '', Data) then
+    raise EInOutError.Create('Cannot prepare the commit message. ' + Trim(Data));
+  FTemplate := LineEnding + LineEnding +
+    '# Enter the commit message above. Close this tab to commit.' + LineEnding +
+    '# Lines starting with # are ignored. An empty message cancels the commit.' + LineEnding +
+    '#' + LineEnding + '# ' + StringReplace(TrimRight(AdjustLineBreaks(Data)), LineEnding,
+      LineEnding + '# ', [rfReplaceAll]);
+end;
+
+constructor TCommitWorker.Create(const Root, Branch, MessageText: string; const Snapshot: string);
 begin
   inherited Create(Root, nil, False);
   FUpdatedText := 'Commit created';
   FBranch := Branch;
   FMessage := MessageText;
+  FSnapshot := Snapshot;
 end;
 
 function TStatusWorker.OnBranch(const Branch: string): Boolean;
@@ -371,8 +419,13 @@ begin
   if Trim(FMessage) = '' then Exit;
   Output := 'Repository or branch changed. Refresh before committing.';
   if not OnBranch(FBranch) then Exit;
+  if FSnapshot <> '' then
+  begin
+    Output := 'HEAD or the index changed while editing. Review staged files before committing again.';
+    if StagedSnapshot <> FSnapshot then Exit;
+  end
   // The displayed list can be stale. Exit code 1 means the index differs from HEAD.
-  if not RunGit(FRoot, ['diff', '--cached', '--quiet', '--no-ext-diff', '--'], '', Data, 1) then
+  else if not RunGit(FRoot, ['diff', '--cached', '--quiet', '--no-ext-diff', '--'], '', Data, 1) then
   begin
     Output := Trim(Data);
     if Output = '' then Output := 'No staged changes to commit.';

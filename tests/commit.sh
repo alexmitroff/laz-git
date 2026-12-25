@@ -20,13 +20,19 @@ grep -q 'Enter a commit message' ../error
 if ../commit stale message 2>../error; then exit 1; fi
 grep -q 'branch changed' ../error
 message=$'-initial π\n\nBody with "quotes" and $variables'
-../commit work "$message"
+../commit work "$message" tab
 [[ $(git log -1 --format=%B) == "$message" ]]
 [[ $(git rev-parse HEAD^{tree}) == "$tree" && $(cat file) == unstaged ]]
 [[ $(cat untracked) == other ]]
 if ../commit work empty 2>../error; then exit 1; fi
 grep -q 'No staged changes' ../error
 
+git add file
+echo latest > file
+if ../commit work outdated restage 2>../error; then exit 1; fi
+grep -q 'index changed while editing' ../error
+[[ $(git rev-list --count HEAD) == 1 && $(git show :file) == latest ]]
+echo unstaged > file
 git add file
 echo latest > file
 tree=$(git write-tree)

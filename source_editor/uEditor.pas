@@ -45,11 +45,37 @@ type
   end;
 
 procedure RefreshBranchEditors(Project: TLazGitProject);
+function CreateVirtualTab(const Title: string): TSourceEditorInterface;
 
 implementation
 
 uses
-  SysUtils, Math, SynEdit, ComCtrls, LazFileUtils, uGutter, uWorkerResult;
+  SysUtils, Math, SynEdit, ComCtrls, Controls, LazFileUtils, LazIDEIntf, ProjectIntf, uGutter, uWorkerResult;
+
+function CreateVirtualTab(const Title: string): TSourceEditorInterface;
+var
+  TabName: string;
+  ProjectFile: TLazProjectFile;
+  Descriptor: TProjectFileDescriptor;
+begin
+  Result := nil;
+  if not Assigned(ProjectFileDescriptors) or not Assigned(LazarusIDE) or
+    not Assigned(SourceEditorManagerIntf) then Exit;
+  Descriptor := FileDescriptorText;
+  if not Assigned(Descriptor) then Exit;
+  // A relative name creates a virtual buffer. Only the embedded control holds text.
+  TabName := LazarusIDE.CreateNewUniqueFilename(Title, '', nil, [], True);
+  if (TabName = '') or Assigned(SourceEditorManagerIntf.SourceEditorIntfWithFilename(TabName)) then Exit;
+  if LazarusIDE.DoNewEditorFile(Descriptor, TabName, '',
+    [nfIsNotPartOfProject, nfOpenInEditor]) <> mrOK then Exit;
+  Result := SourceEditorManagerIntf.SourceEditorIntfWithFilename(TabName);
+  if not Assigned(Result) or (Result.FileName <> TabName) then Exit(nil);
+  // Lazarus marks both objects modified when it creates an empty virtual file.
+  Result.ReadOnly := True;
+  Result.Modified := False;
+  ProjectFile := Result.GetProjectFile;
+  if Assigned(ProjectFile) then ProjectFile.ClearModifieds;
+end;
 
 function TPartialBlameCache.Covers(First, Last: Integer): Boolean;
 begin
